@@ -1,0 +1,95 @@
+import { useEffect, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { api, ApiError } from '../../lib/api';
+import { applyBrandColors, useBranding } from '../../lib/branding';
+import { initials, maskCnpj, onColor } from '../../lib/format';
+import { Badge, Button, Card, Field, PageHead, TextField, useToast } from '../../components/ui';
+
+const PRESETS: Array<[string, string]> = [['Laranja (padrão)', '#FF7A00'], ['Azul', '#2563EB'], ['Verde', '#0F8F4E'], ['Roxo', '#7C3AED'], ['Rosa', '#DB2777'], ['Grafite', '#27272A']];
+
+export default function BrandingPage() {
+  const b = useBranding();
+  const qc = useQueryClient();
+  const toast = useToast();
+  const [form, setForm] = useState({ displayName: b.displayName, primaryColor: b.primaryColor, accentColor: b.accentColor, company: { legalName: b.company.legalName, cnpj: b.company.cnpj, address: b.company.address, city: b.company.city } });
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    setForm({ displayName: b.displayName, primaryColor: b.primaryColor, accentColor: b.accentColor, company: { legalName: b.company.legalName, cnpj: b.company.cnpj, address: b.company.address, city: b.company.city } });
+  }, [b]);
+  // Pré-visualização ao vivo; ao sair sem salvar, as cores salvas voltam.
+  useEffect(() => {
+    applyBrandColors(form.primaryColor, form.accentColor);
+    return () => applyBrandColors(b.primaryColor, b.accentColor);
+  }, [form.primaryColor, form.accentColor, b.primaryColor, b.accentColor]);
+
+  const co = (k: keyof typeof form.company, v: string) => setForm((f) => ({ ...f, company: { ...f.company, [k]: v } }));
+  const save = async () => {
+    setBusy(true);
+    try {
+      await api('/api/branding', { method: 'PUT', body: form });
+      toast('Marca salva');
+      qc.invalidateQueries({ queryKey: ['branding'] });
+    } catch (e) {
+      toast(e instanceof ApiError ? e.message : 'Erro ao salvar', true);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const upload = async (file: File) => {
+    const fd = new FormData();
+    fd.append('logo', file);
+    try {
+      await api('/api/branding/logo', { form: fd });
+      toast('Logo atualizado');
+      qc.invalidateQueries({ queryKey: ['branding'] });
+    } catch (e) {
+      toast(e instanceof ApiError ? e.message : 'Erro no envio', true);
+    }
+  };
+
+  return (
+    <>
+      <PageHead title="Marca e aparência" sub="Nome, logo e cores. Aparecem em todo o sistema e na tela de assinatura do cliente."
+        actions={<><Button onClick={() => setForm((f) => ({ ...f, primaryColor: '#FF7A00', accentColor: '#1F2937' }))}>Restaurar cores padrão</Button><Button variant="primary" loading={busy} onClick={save}>Salvar</Button></>} />
+      <div className="grid gm">
+        <Card title="Identidade">
+          <TextField label="Nome exibido" value={form.displayName} maxLength={60} onChange={(e) => setForm({ ...form, displayName: e.target.value })} />
+          <Field label="Logo" hint="PNG, JPG ou WEBP quadrado, até 2 MB. Sem logo, usamos as iniciais.">
+            <div className="row">
+              <span className="mark" style={{ width: 64, height: 64, borderRadius: 16, fontSize: 22 }}>{b.logoUrl ? <img src={b.logoUrl} alt="Logo atual" /> : initials(form.displayName)}</span>
+              <label className="btn">Enviar imagem<input type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} /></label>
+              {b.logoUrl && <Button variant="danger" onClick={() => api('/api/branding/logo', { method: 'DELETE' }).then(() => qc.invalidateQueries({ queryKey: ['branding'] }))}>Remover</Button>}
+            </div>
+          </Field>
+          <Field label="Cor principal">
+            <div className="sw">
+              {PRESETS.map(([l, c]) => <button key={c} className="swb" style={{ background: c }} aria-label={l} title={l} aria-pressed={form.primaryColor.toLowerCase() === c.toLowerCase()} onClick={() => setForm({ ...form, primaryColor: c })} />)}
+              <input type="color" aria-label="Cor personalizada" value={form.primaryColor} onChange={(e) => setForm({ ...form, primaryColor: e.target.value })} />
+            </div>
+          </Field>
+          <Field label="Cor de apoio (avatares, botões escuros)">
+            <input type="color" aria-label="Cor de apoio" value={form.accentColor} onChange={(e) => setForm({ ...form, accentColor: e.target.value })} />
+          </Field>
+          <div className="sep" />
+          <h3 style={{ fontSize: 16, marginBottom: 12 }}>Dados da empresa (usados nos contratos)</h3>
+          <div className="fgrid">
+            <TextField label="Razão social" span value={form.company.legalName} onChange={(e) => co('legalName', e.target.value)} />
+            <TextField label="CNPJ" value={form.company.cnpj} onChange={(e) => co('cnpj', maskCnpj(e.target.value))} />
+            <TextField label="Cidade/UF (foro)" value={form.company.city} onChange={(e) => co('city', e.target.value)} />
+            <TextField label="Endereço" span value={form.company.address} onChange={(e) => co('address', e.target.value)} />
+          </div>
+        </Card>
+        <Card title="Pré-visualização" className="sticky">
+          <div style={{ border: '1px solid var(--line)', borderRadius: 18, overflow: 'hidden', background: 'var(--bg)' }}>
+            <div className="logo" style={{ background: 'var(--surface)', padding: '12px 14px', borderBottom: '1px solid var(--line)' }}>
+              <span className="mark">{b.logoUrl ? <img src={b.logoUrl} alt="" /> : initials(form.displayName)}</span>{form.displayName}
+            </div>
+            <div className="hero" style={{ margin: 14, padding: 18 }}><div><small>Investido em aparelhos neste mês</small><div className="big" style={{ fontSize: 28 }}>R$ 81.400,00</div></div></div>
+            <div className="row" style={{ padding: '0 14px 16px' }}><Button variant="primary" size="sm">Nova compra</Button><Button variant="dark" size="sm">Contratos</Button><Badge tone="brand">Em estoque</Badge></div>
+          </div>
+          <p className="hint">Texto sobre a cor principal: {onColor(form.primaryColor) === '#ffffff' ? 'branco' : 'escuro'} (escolhido automaticamente para manter o contraste).</p>
+        </Card>
+      </div>
+    </>
+  );
+}

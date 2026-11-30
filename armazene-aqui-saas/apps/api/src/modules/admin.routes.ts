@@ -1,0 +1,112 @@
+/** Painel da plataforma (somente PLATFORM_ADMIN). Opera entre lojas via cliente de sistema. */
+import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
+import { z } from 'zod';
+import argon2 from 'argon2';
+import { withSystem } from '../lib/db.js';
+import { conflict } from '../lib/errors.js';
+import { requireRole } from '../plugins/auth.js';
+import { audit } from '../lib/audit.js';
+import { invalidate } from '../lib/redis.js';
+import { getSite, planPrice, saveSite, siteSchema } from '../lib/site.js';
+import { createTenantWithOwner } from '../services/tenant.service.js';
+import { ARGON } from './auth.routes.js';
+import { tempPassword } from './users.routes.js';
+import securityRoutes from './security.routes.js';
+
+const routes: FastifyPluginAsyncZod = async (app) => {
+  app.addHook('preHandler', app.authenticate);
+  app.addHook('preHandler', requireRole('PLATFORM_ADMIN'));
+  await app.register(securityRoutes, { prefix: '/security' });
+
+  /* ---------- Página pública e cadastro ---------- */
+  app.get('/site', async () => {
+    const [site, signups] = await Promise.all([
+      getSite(),
+      withSystem((tx) => tx.tenant.count({ where: { source: 'site', createdAt: { gte: new Date(Date.now() - 30 * 86_400_000) } } })),
+    ]);
+    return { site, signups30d: signups };
+  });
+
+  app.put('/site', { schema: { body: siteSchema } }, async (req) => {
+    await saveSite(req.body);
+    await withSystem((tx) => audit(tx, { tenantId: null, actorType: 'USER', actorId: req.user.sub, action: 'platform.site_updated', entity: 'platform', entityId: 'site', ip: req.ip, meta: { showPricing: req.body.showPricing, signupEnabled: req.body.signupEnabled } }));
+    return { ok: true };
+  });
+
+  app.get('/tenants', async () => {
+    const site = await getSite();
+    return withSystem(async (tx) => {
+      const m0 = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
+      const [tenants, users, purchases] = await Promise.all([
+        tx.tenant.findMany({ orderBy: { createdAt: 'desc' } }),
+        tx.user.groupBy({ by: ['tenantId'], where: { active: true }, _count: { _all: true } }),
+        tx.purchase.groupBy({ by: ['tenantId'], where: { createdAt: { gte: m0 }, status: { not: 'CANCELED' } }, _count: { _all: true } }),
+      ]);
+      const um = new Map(users.map((u) => [u.tenantId, u._count._all]));
+      const pm = new Map(purchases.map((p) => [p.tenantId, p._count._all]));
+      const items = tenants.map((t) => ({ ...t, users: um.get(t.id) ?? 0, purchasesThisMonth: pm.get(t.id) ?? 0, monthlyPrice: planPrice(site, t.plan) }));
+      return {
+        items,
+        metrics: {
+          active: items.filter((t) => t.status === 'ACTIVE').length,
+          trial: items.filter((t) => t.status === 'TRIAL').length,
+          pastDue: items.filter((t) => t.status === 'PAST_DUE').length,
+          mrr: items.filter((t) => t.status === 'ACTIVE').reduce((a, t) => a + t.monthlyPrice, 0),
+        },
+      };
+    });
+  });
+
+  app.post(
+    '/tenants',
+    {
+      schema: {
+        body: z.object({
+          name: z.string().trim().min(3).max(120),
+          slug: z.string().regex(/^[a-z0-9-]{3,40}$/),
+          legalName: z.string().trim().min(3).max(160),
+          cnpj: z.string().regex(/^\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}$/),
+          address: z.string().trim().min(5).max(200),
+          city: z.string().trim().min(2).max(80),
+          plan: z.enum(['ESSENCIAL', 'PRO', 'REDE']),
+          owner: z.object({ name: z.string().trim().min(3).max(120), email: z.string().email().max(160) }),
+        }),
+      },
+    },
+    async (req) => {
+      const b = req.body;
+      const email = b.owner.email.toLowerCase();
+      const password = tempPassword();
+      const passwordHash = await argon2.hash(password, ARGON);
+      const { trialDays } = await getSite();
+      const tenant = await withSystem(async (tx) => {
+        if (await tx.user.findUnique({ where: { email } })) throw conflict('E-mail do responsável já cadastrado');
+        if (await tx.tenant.findUnique({ where: { slug: b.slug } })) throw conflict('Identificador já em uso');
+        const t = await createTenantWithOwner(tx, {
+          name: b.name, slug: b.slug, legalName: b.legalName, cnpj: b.cnpj, address: b.address, city: b.city, plan: b.plan,
+          status: 'TRIAL', trialEndsAt: trialDays ? new Date(Date.now() + trialDays * 86_400_000) : null, source: 'admin',
+          owner: { name: b.owner.name, email, passwordHash, mustChangePassword: true },
+        });
+        await audit(tx, { tenantId: t.id, actorType: 'USER', actorId: req.user.sub, action: 'tenant.created', entity: 'tenant', entityId: t.id, ip: req.ip, meta: { plan: b.plan } });
+        return t;
+      }, 30_000);
+      return { tenant, owner: { email, temporaryPassword: password } };
+    },
+  );
+
+  app.patch(
+    '/tenants/:id',
+    { schema: { params: z.object({ id: z.string().uuid() }), body: z.object({ plan: z.enum(['ESSENCIAL', 'PRO', 'REDE']).optional(), status: z.enum(['TRIAL', 'ACTIVE', 'PAST_DUE', 'SUSPENDED']).optional() }) } },
+    async (req) => {
+      const t = await withSystem(async (tx) => {
+        const r = await tx.tenant.update({ where: { id: req.params.id }, data: req.body });
+        await audit(tx, { tenantId: r.id, actorType: 'USER', actorId: req.user.sub, action: 'tenant.updated', entity: 'tenant', entityId: r.id, ip: req.ip, meta: req.body });
+        return r;
+      });
+      await invalidate(`tenant:status:${t.id}`);
+      return t;
+    },
+  );
+};
+
+export default routes;

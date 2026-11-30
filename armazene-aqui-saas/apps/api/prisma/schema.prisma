@@ -1,0 +1,329 @@
+// Contrato Salvo — modelo de dados multi-tenant.
+// Toda tabela com tenant_id é protegida por Row Level Security (ver prisma/rls.sql).
+// Campos *Enc são cifrados na aplicação com AES-256-GCM (ver src/lib/crypto.ts).
+
+generator client {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "linux-musl-openssl-3.0.x"]
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("MIGRATION_DATABASE_URL")
+}
+
+enum Role {
+  PLATFORM_ADMIN
+  OWNER
+  MANAGER
+  ATTENDANT
+}
+
+enum TenantStatus {
+  TRIAL
+  ACTIVE
+  PAST_DUE
+  SUSPENDED
+}
+
+enum Plan {
+  ESSENCIAL
+  PRO
+  REDE
+}
+
+enum DeviceCondition {
+  A
+  B
+  C
+  D
+}
+
+enum PurchaseStatus {
+  AWAITING_SIGNATURE
+  IN_STOCK
+  IN_REVIEW
+  SOLD
+  CANCELED
+}
+
+enum ContractStatus {
+  PENDING
+  SIGNED
+  CANCELED
+}
+
+enum ImeiStatus {
+  REGULAR
+  BLOCKED
+  INVALID
+  UNAVAILABLE
+}
+
+enum PaymentMethod {
+  PIX
+  TRANSFER
+  CASH
+}
+
+enum ActorType {
+  USER
+  SIGNER
+  SYSTEM
+}
+
+model Tenant {
+  id          String             @id @default(uuid()) @db.Uuid
+  name        String
+  slug        String             @unique
+  legalName   String
+  cnpj        String
+  address     String
+  city        String
+  plan        Plan               @default(ESSENCIAL)
+  status      TenantStatus       @default(TRIAL)
+  trialEndsAt DateTime?
+  contactPhone String?           // WhatsApp do responsável (cadastro pelo site)
+  source      String?            // "site" (autocadastro) ou "admin"
+  createdAt   DateTime           @default(now())
+  updatedAt   DateTime           @updatedAt
+  branding    Branding?
+  counter     TenantCounter?
+  users       User[]
+  sellers     Seller[]
+  purchases   Purchase[]
+  contracts   Contract[]
+  templates   ContractTemplate[]
+  imeiChecks  ImeiCheck[]
+  prices      PriceEntry[]
+
+  @@map("tenants")
+}
+
+model Branding {
+  tenantId     String   @id @map("tenant_id") @db.Uuid
+  tenant       Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  displayName  String
+  primaryColor String   @default("#FF7A00")
+  accentColor  String   @default("#1F2937")
+  logoKey      String?
+  updatedAt    DateTime @updatedAt
+
+  @@map("branding")
+}
+
+model TenantCounter {
+  tenantId    String @id @map("tenant_id") @db.Uuid
+  tenant      Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  purchaseSeq Int    @default(0)
+  contractSeq Int    @default(0)
+
+  @@map("tenant_counters")
+}
+
+model User {
+  id                 String         @id @default(uuid()) @db.Uuid
+  tenantId           String?        @map("tenant_id") @db.Uuid
+  tenant             Tenant?        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  name               String
+  email              String         @unique
+  passwordHash       String
+  role               Role
+  active             Boolean        @default(true)
+  mustChangePassword Boolean        @default(false)
+  lastLoginAt        DateTime?
+  createdAt          DateTime       @default(now())
+  updatedAt          DateTime       @updatedAt
+  refreshTokens      RefreshToken[]
+  purchases          Purchase[]
+  imeiChecks         ImeiCheck[]
+
+  @@index([tenantId])
+  @@map("users")
+}
+
+model RefreshToken {
+  id           String    @id @default(uuid()) @db.Uuid
+  userId       String    @db.Uuid
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash    String    @unique
+  familyId     String    @db.Uuid
+  expiresAt    DateTime
+  revokedAt    DateTime?
+  replacedById String?   @db.Uuid
+  ip           String?
+  userAgent    String?
+  createdAt    DateTime  @default(now())
+
+  @@index([userId])
+  @@index([familyId])
+  @@map("refresh_tokens")
+}
+
+model Seller {
+  id         String     @id @default(uuid()) @db.Uuid
+  tenantId   String     @map("tenant_id") @db.Uuid
+  tenant     Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  name       String
+  cpfHash    String // HMAC-SHA256 (blind index) para busca exata sem expor o CPF
+  cpfHint    String // últimos 5 dígitos formatados, para exibição mascarada
+  cpfEnc     String
+  rgEnc      String?
+  phoneEnc   String
+  emailEnc   String?
+  addressEnc String
+  cep        String?
+  city       String
+  consentAt  DateTime?
+  createdAt  DateTime   @default(now())
+  updatedAt  DateTime   @updatedAt
+  purchases  Purchase[]
+
+  @@unique([tenantId, cpfHash])
+  @@index([tenantId, name])
+  @@map("sellers")
+}
+
+model PriceEntry {
+  tenantId  String   @map("tenant_id") @db.Uuid
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  model     String
+  basePrice Decimal  @db.Decimal(10, 2)
+  updatedAt DateTime @updatedAt
+
+  @@id([tenantId, model])
+  @@map("price_entries")
+}
+
+model ImeiCheck {
+  id        String     @id @default(uuid()) @db.Uuid
+  tenantId  String     @map("tenant_id") @db.Uuid
+  tenant    Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  imei      String
+  model     String?
+  status    ImeiStatus
+  reason    String
+  protocol  String?
+  provider  String
+  userId    String     @db.Uuid
+  user      User       @relation(fields: [userId], references: [id])
+  createdAt DateTime   @default(now())
+  purchases Purchase[]
+
+  @@index([tenantId, createdAt(sort: Desc)])
+  @@index([tenantId, imei])
+  @@map("imei_checks")
+}
+
+model Purchase {
+  id            String          @id @default(uuid()) @db.Uuid
+  tenantId      String          @map("tenant_id") @db.Uuid
+  tenant        Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  code          Int
+  model         String
+  storageGb     Int
+  color         String
+  imei          String
+  batteryHealth Int
+  condition     DeviceCondition
+  accessories   Json
+  notes         String?
+  price         Decimal         @db.Decimal(10, 2)
+  paymentMethod PaymentMethod
+  status        PurchaseStatus  @default(AWAITING_SIGNATURE)
+  sellerId      String          @db.Uuid
+  seller        Seller          @relation(fields: [sellerId], references: [id])
+  userId        String          @db.Uuid
+  user          User            @relation(fields: [userId], references: [id])
+  imeiCheckId   String          @db.Uuid
+  imeiCheck     ImeiCheck       @relation(fields: [imeiCheckId], references: [id])
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+  contract      Contract?
+
+  @@unique([tenantId, code])
+  @@index([tenantId, createdAt(sort: Desc)])
+  @@index([tenantId, status])
+  @@index([tenantId, imei])
+  @@index([tenantId, model])
+  @@index([sellerId])
+  @@map("purchases")
+}
+
+model ContractTemplate {
+  id        String     @id @default(uuid()) @db.Uuid
+  tenantId  String     @map("tenant_id") @db.Uuid
+  tenant    Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  name      String
+  body      String
+  isDefault Boolean    @default(false)
+  version   Int        @default(1)
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+  contracts Contract[]
+
+  @@index([tenantId])
+  @@map("contract_templates")
+}
+
+model Contract {
+  id                 String            @id @default(uuid()) @db.Uuid
+  tenantId           String            @map("tenant_id") @db.Uuid
+  tenant             Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  number             String
+  purchaseId         String            @unique @db.Uuid
+  purchase           Purchase          @relation(fields: [purchaseId], references: [id], onDelete: Cascade)
+  templateId         String?           @db.Uuid
+  template           ContractTemplate? @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  templateVersion    Int
+  textEnc            String
+  textSha256         String
+  status             ContractStatus    @default(PENDING)
+  signTokenHash      String?           @unique
+  signTokenExpiresAt DateTime?
+  signAttempts       Int               @default(0)
+  viewedAt           DateTime?
+  signedAt           DateTime?
+  signerIp           String?
+  signerUserAgent    String?
+  selfieKey          String?
+  selfieSha256       String?
+  faceScore          Float?
+  livenessPassed     Boolean?
+  faceProvider       String?
+  evidenceSha256     String?
+  createdById        String            @db.Uuid
+  createdAt          DateTime          @default(now())
+  updatedAt          DateTime          @updatedAt
+
+  @@unique([tenantId, number])
+  @@index([tenantId, status, createdAt(sort: Desc)])
+  @@map("contracts")
+}
+
+model AuditLog {
+  id        BigInt    @id @default(autoincrement())
+  tenantId  String?   @map("tenant_id") @db.Uuid
+  actorType ActorType
+  actorId   String?
+  action    String
+  entity    String
+  entityId  String?
+  ip        String?
+  meta      Json?
+  createdAt DateTime  @default(now())
+
+  @@index([tenantId, entity, entityId])
+  @@index([tenantId, createdAt(sort: Desc)])
+  @@map("audit_logs")
+}
+
+/// Configurações da plataforma (página pública, cadastro, planos). Uma linha por chave, valor validado na API.
+model PlatformSetting {
+  id        String   @id
+  data      Json
+  updatedAt DateTime @updatedAt
+
+  @@map("platform_settings")
+}

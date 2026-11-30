@@ -1,0 +1,31 @@
+/* Design system — tokens. A cor da marca vem da API (Branding) e é aplicada em --brand. */
+:root {
+  color-scheme: light dark;
+  --brand: #ff7a00;
+  --on-brand: #ffffff;
+  --accent: #1f2937;
+  --brand-soft: color-mix(in srgb, var(--brand) 12%, transparent);
+  --brand-line: color-mix(in srgb, var(--brand) 45%, transparent);
+
+  --bg: light-dark(#f3f4f7, #0d0f13);
+  --surface: light-dark(#ffffff, #161920);
+  --surface-2: light-dark(#f7f8fa, #1d2129);
+  --ink: light-dark(#171a21, #eceef2);
+  --muted: light-dark(#5f6775, #9aa2ae);
+  --line: light-dark(#e4e6eb, #2a2f39);
+
+  --ok: light-dark(#0f8a44, #3ccf7a);
+  --ok-soft: color-mix(in srgb, #139a4b 14%, transparent);
+  --warn: light-dark(#a86f00, #f1b53a);
+  --warn-soft: color-mix(in srgb, #e8a200 16%, transparent);
+  --bad: light-dark(#cf2f35, #ff6b70);
+  --bad-soft: color-mix(in srgb, #e0464b 14%, transparent);
+
+  /* escala */
+  --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-5: 20px; --sp-6: 24px; --sp-8: 32px;
+  --r-sm: 8px; --r: 12px; --r-lg: 18px; --r-xl: 24px;
+  --fs-xs: 12.5px; --fs-sm: 13.5px; --fs: 15px; --fs-md: 16px; --fs-lg: 18px; --fs-xl: 24px; --fs-2xl: 30px;
+  --sh: 0 1px 2px rgb(16 24 40 / 0.04), 0 1px 3px rgb(16 24 40 / 0.06);
+  --sh-lg: 0 18px 48px rgb(10 14 22 / 0.22);
+  --font: 'Inter Variable', Inter, system-ui, -apple-system, 'Segoe UI', sans-serif;
+}

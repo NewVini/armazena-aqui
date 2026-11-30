@@ -1,0 +1,52 @@
+# Produção numa VPS única, com HTTPS automático (Caddy + Let's Encrypt).
+#
+#   docker compose -f docker-compose.yml -f deploy/docker-compose.vps.yml up -d --build
+#
+# Requer no .env: DOMAIN (ex.: contratosalvo.com) e PUBLIC_APP_URL=https://$DOMAIN.
+# Só o Caddy publica portas (80/443). Web, API, Postgres, Redis e storage ficam na rede interna:
+# assim ninguém fala direto com o nginx forjando X-Forwarded-For, e o IP gravado na assinatura é o real.
+services:
+  postgres:
+    ports: !reset []
+
+  # RustFS no lugar do MinIO (as imagens minio/minio e minio/mc saíram do Docker Hub). Mesma API S3.
+  minio:
+    image: rustfs/rustfs:latest
+    command: !reset []
+    environment: !override
+      RUSTFS_ACCESS_KEY: ${MINIO_ROOT_USER}
+      RUSTFS_SECRET_KEY: ${MINIO_ROOT_PASSWORD}
+      RUSTFS_CONSOLE_ENABLE: "false"
+    ports: !reset []
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:9000/health >/dev/null || exit 1"]
+      interval: 5s
+      retries: 20
+
+  minio-init:
+    image: amazon/aws-cli:latest
+    entrypoint: !override [sh, -c, "aws --endpoint-url http://minio:9000 s3api head-bucket --bucket armazene-aqui 2>/dev/null || aws --endpoint-url http://minio:9000 s3api create-bucket --bucket armazene-aqui"]
+    environment: !override
+      AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER}
+      AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD}
+      AWS_DEFAULT_REGION: us-east-1
+
+  web:
+    ports: !reset []
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports: ["80:80", "443:443", "443:443/udp"]
+    environment:
+      DOMAIN: ${DOMAIN:?defina DOMAIN no .env}
+      ALT_DOMAIN: ${ALT_DOMAIN:-}
+    volumes:
+      - ./deploy:/etc/caddy:ro   # pasta (não o arquivo): o deploy atualiza o Caddyfile e o "caddy reload" enxerga
+      - caddydata:/data
+      - caddyconfig:/config
+    depends_on: [web]
+
+volumes:
+  caddydata:
+  caddyconfig:

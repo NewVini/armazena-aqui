@@ -1,0 +1,111 @@
+name: armazene-aqui
+
+x-api-env: &api-env
+  NODE_ENV: ${NODE_ENV:-production}
+  LOG_LEVEL: ${LOG_LEVEL:-info}
+  DATABASE_URL: postgresql://aq_app:${APP_DB_PASSWORD}@postgres:5432/armazene?connection_limit=20
+  DATABASE_URL_SYSTEM: postgresql://aq_system:${SYSTEM_DB_PASSWORD}@postgres:5432/armazene?connection_limit=5
+  MIGRATION_DATABASE_URL: postgresql://aq_owner:${POSTGRES_PASSWORD}@postgres:5432/armazene
+  REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
+  JWT_SECRET: ${JWT_SECRET}
+  DATA_KEYS: ${DATA_KEYS}
+  DATA_KEY_ACTIVE: ${DATA_KEY_ACTIVE:-v1}
+  BLIND_INDEX_KEY: ${BLIND_INDEX_KEY}
+  CORS_ORIGINS: ${PUBLIC_APP_URL:-http://localhost:8080}
+  PUBLIC_APP_URL: ${PUBLIC_APP_URL:-http://localhost:8080}
+  S3_ENDPOINT: http://minio:9000
+  S3_BUCKET: armazene-aqui
+  S3_ACCESS_KEY: ${MINIO_ROOT_USER}
+  S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD}
+  IMEI_PROVIDER: ${IMEI_PROVIDER:-mock}
+  IMEI_PROVIDER_URL: ${IMEI_PROVIDER_URL:-}
+  IMEI_PROVIDER_TOKEN: ${IMEI_PROVIDER_TOKEN:-}
+  FACE_PROVIDER: ${FACE_PROVIDER:-mock}
+  FACE_PROVIDER_URL: ${FACE_PROVIDER_URL:-}
+  FACE_PROVIDER_TOKEN: ${FACE_PROVIDER_TOKEN:-}
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: aq_owner
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: armazene
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD}
+      SYSTEM_DB_PASSWORD: ${SYSTEM_DB_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./docker/postgres/init.sh:/docker-entrypoint-initdb.d/10-roles.sh:ro
+    ports: ["127.0.0.1:5432:5432"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U aq_owner -d armazene"]
+      interval: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD}", "--appendonly", "yes", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru"]
+    volumes: [redisdata:/data]
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" ping | grep PONG"]
+      interval: 5s
+      retries: 10
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+
+  minio:
+    image: minio/minio:latest
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+    volumes: [miniodata:/data]
+    ports: ["127.0.0.1:9001:9001"]
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+      retries: 10
+
+  minio-init:
+    image: minio/mc:latest
+    depends_on:
+      minio: { condition: service_healthy }
+    entrypoint: >
+      sh -c "mc alias set local http://minio:9000 $${MINIO_ROOT_USER} $${MINIO_ROOT_PASSWORD} &&
+             mc mb --ignore-existing local/armazene-aqui &&
+             mc anonymous set none local/armazene-aqui"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+
+  api:
+    build: ./apps/api
+    restart: unless-stopped
+    environment: *api-env
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      minio-init: { condition: service_completed_successfully }
+
+  web:
+    build: ./apps/web
+    restart: unless-stopped
+    ports: ["8080:8080"]
+    depends_on: [api]
+
+  # Dados de demonstração: docker compose --profile seed run --rm seed
+  seed:
+    profiles: ["seed"]
+    build: { context: ./apps/api, target: build }
+    environment: *api-env
+    command: ["npx", "tsx", "prisma/seed.ts"]
+    depends_on:
+      api: { condition: service_started }
+
+volumes:
+  pgdata:
+  redisdata:
+  miniodata:

@@ -1,0 +1,80 @@
+import { lazy, Suspense, type ReactNode } from 'react';
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { useAuth } from './lib/auth';
+import { BrandingProvider } from './lib/branding';
+import { Layout } from './components/Layout';
+import { Spinner } from './components/ui';
+
+// Cada tela é carregada sob demanda (code splitting): o primeiro carregamento fica leve.
+const Login = lazy(() => import('./pages/Login'));
+const ChangePassword = lazy(() => import('./pages/ChangePassword'));
+const Dashboard = lazy(() => import('./pages/Dashboard'));
+const NewPurchase = lazy(() => import('./pages/NewPurchase'));
+const Contracts = lazy(() => import('./pages/Contracts'));
+const Devices = lazy(() => import('./pages/Devices'));
+const Sellers = lazy(() => import('./pages/Sellers'));
+const ImeiCheck = lazy(() => import('./pages/ImeiCheck'));
+const Reports = lazy(() => import('./pages/Reports'));
+const Templates = lazy(() => import('./pages/Templates'));
+const Pricing = lazy(() => import('./pages/Pricing'));
+const BrandingPage = lazy(() => import('./pages/admin/BrandingPage'));
+const Users = lazy(() => import('./pages/admin/Users'));
+const Tenants = lazy(() => import('./pages/admin/Tenants'));
+const Security = lazy(() => import('./pages/admin/Security'));
+const SitePage = lazy(() => import('./pages/admin/Site'));
+const Landing = lazy(() => import('./pages/public/Landing'));
+const Sign = lazy(() => import('./pages/public/Sign'));
+
+function Protected({ children }: { children: ReactNode }) {
+  const { user, ready } = useAuth();
+  const loc = useLocation();
+  if (!ready) return <Spinner />;
+  // Visitante na raiz vê a página de apresentação e cadastro; nas demais rotas, vai para o login.
+  if (!user) return loc.pathname === '/' ? <Landing /> : <Navigate to="/login" replace state={{ from: loc.pathname }} />;
+  if (user.mustChangePassword && loc.pathname !== '/senha') return <Navigate to="/senha" replace />;
+  return <>{children}</>;
+}
+
+function Home() {
+  const { user } = useAuth();
+  return user?.tenantId ? <Dashboard /> : <Navigate to="/plataforma/lojas" replace />;
+}
+
+export function App() {
+  return (
+    <Suspense fallback={<Spinner />}>
+      <Routes>
+        <Route path="/login" element={<Login />} />
+        <Route path="/assinar/:token" element={<Sign />} />
+        <Route path="/cadastro" element={<Landing focusSignup />} />
+        <Route path="/site" element={<Landing />} />
+        <Route
+          element={
+            <Protected>
+              <BrandingProvider>
+                <Layout />
+              </BrandingProvider>
+            </Protected>
+          }
+        >
+          <Route index element={<Home />} />
+          <Route path="senha" element={<ChangePassword />} />
+          <Route path="compras/nova" element={<NewPurchase />} />
+          <Route path="contratos" element={<Contracts />} />
+          <Route path="aparelhos" element={<Devices />} />
+          <Route path="vendedores" element={<Sellers />} />
+          <Route path="imei" element={<ImeiCheck />} />
+          <Route path="relatorios" element={<Reports />} />
+          <Route path="modelos" element={<Templates />} />
+          <Route path="precos" element={<Pricing />} />
+          <Route path="config/marca" element={<BrandingPage />} />
+          <Route path="config/usuarios" element={<Users />} />
+          <Route path="plataforma/lojas" element={<Tenants />} />
+          <Route path="plataforma/seguranca" element={<Security />} />
+          <Route path="plataforma/site" element={<SitePage />} />
+          <Route path="*" element={<p className="empty">Página não encontrada.</p>} />
+        </Route>
+      </Routes>
+    </Suspense>
+  );
+}

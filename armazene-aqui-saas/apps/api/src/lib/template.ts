@@ -1,0 +1,47 @@
+/** Modelos de contrato com variáveis {{nome_da_variavel}}. */
+export const TEMPLATE_VARIABLES = {
+  numero_contrato: 'Nº do contrato',
+  data: 'Data por extenso',
+  loja_razao: 'Razão social da loja',
+  loja_cnpj: 'CNPJ da loja',
+  loja_endereco: 'Endereço da loja',
+  loja_cidade: 'Cidade/UF da loja (foro)',
+  vendedor_nome: 'Nome do vendedor',
+  vendedor_cpf: 'CPF do vendedor',
+  vendedor_rg: 'RG do vendedor',
+  vendedor_endereco: 'Endereço do vendedor',
+  vendedor_telefone: 'Telefone do vendedor',
+  vendedor_email: 'E-mail do vendedor',
+  aparelho_modelo: 'Modelo',
+  aparelho_capacidade: 'Capacidade',
+  aparelho_cor: 'Cor',
+  aparelho_imei: 'IMEI',
+  aparelho_bateria: 'Saúde da bateria',
+  aparelho_condicao: 'Condição',
+  aparelho_acessorios: 'Acessórios',
+  valor: 'Valor',
+  forma_pagamento: 'Forma de pagamento',
+  status_imei: 'Resultado da consulta do IMEI',
+  protocolo_consulta: 'Protocolo da consulta',
+} as const;
+
+export type TemplateVar = keyof typeof TEMPLATE_VARIABLES;
+export type TemplateContext = Record<TemplateVar, string>;
+
+const VAR_RE = /\{\{\s*([a-z_]+)\s*\}\}/g;
+const BLANK = '________';
+
+export function renderTemplate(body: string, ctx: Partial<TemplateContext>): string {
+  return body.replace(VAR_RE, (_m, k: string) => {
+    const v = (ctx as Record<string, string | undefined>)[k];
+    return v != null && v !== '' ? v : BLANK;
+  });
+}
+
+export function unknownVariables(body: string): string[] {
+  const found = new Set<string>();
+  for (const m of body.matchAll(VAR_RE)) if (!(m[1]! in TEMPLATE_VARIABLES)) found.add(m[1]!);
+  return [...found];
+}
+
+export const MAX_TEMPLATE_LENGTH = 30_000;

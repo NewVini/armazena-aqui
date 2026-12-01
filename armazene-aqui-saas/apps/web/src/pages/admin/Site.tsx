@@ -5,7 +5,7 @@ import { brl, onColor } from '../../lib/format';
 import { Button, Card, PageHead, SelectField, Spinner, TextArea, TextField, Toggle, useToast } from '../../components/ui';
 
 type PlanId = 'ESSENCIAL' | 'PRO' | 'REDE';
-interface Plan { id: PlanId; name: string; price: number; description: string; features: string[]; highlight: boolean }
+interface Plan { id: PlanId; name: string; price: number; description: string; features: string[]; highlight: boolean; enabled: boolean }
 interface Site {
   showPricing: boolean;
   signupEnabled: boolean;
@@ -81,7 +81,7 @@ export default function SitePage() {
             <div className="fgrid" style={{ marginTop: 12 }}>
               <TextField label="Dias de teste grátis" type="number" min={0} max={60} value={f.trialDays} onChange={(e) => set('trialDays', Math.max(0, Math.min(60, Number(e.target.value) || 0)))} hint="0 desliga o período de teste." />
               <SelectField label="Plano de quem não escolhe" value={f.defaultPlan} onChange={(e) => set('defaultPlan', e.target.value as PlanId)} hint="Usado quando os preços estão ocultos.">
-                {f.plans.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                {f.plans.filter((p) => p.enabled).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
               </SelectField>
             </div>
           </Card>
@@ -110,6 +110,7 @@ export default function SitePage() {
                       <TextArea id={`feat-${p.id}`} rows={4} value={p.features.join('\n')} onChange={(e) => setPlan(i, { features: e.target.value.split('\n').slice(0, 10) })} />
                     </div>
                   </div>
+                  <Toggle label="Plano ativo" hint="Desligado, o plano some da página e do cadastro." checked={p.enabled} onChange={(v) => setPlan(i, { enabled: v, ...(v ? {} : { highlight: false }) })} />
                   <Toggle label="Destacar como mais escolhido" checked={p.highlight} onChange={(v) => set('plans', f.plans.map((x, j) => ({ ...x, highlight: j === i ? v : v ? false : x.highlight })))} />
                 </div>
               ))}
@@ -141,7 +142,7 @@ export default function SitePage() {
                 <span className="sp-btn">{f.signupEnabled ? (f.trialDays ? `Começar ${f.trialDays} dias grátis` : 'Criar conta') : 'Cadastro fechado'}</span>
               </div>
               <div className="sp-body">
-                {f.showPricing ? f.plans.map((p) => <span key={p.id} className={p.highlight ? 'hl' : undefined}><b>{p.name}</b>{brl(p.price).replace(',00', '')}</span>) : <em>Preços ocultos</em>}
+                {f.showPricing ? f.plans.filter((p) => p.enabled).map((p) => <span key={p.id} className={p.highlight ? 'hl' : undefined}><b>{p.name}</b>{brl(p.price).replace(',00', '')}</span>) : <em>Preços ocultos</em>}
               </div>
             </div>
           </Card>

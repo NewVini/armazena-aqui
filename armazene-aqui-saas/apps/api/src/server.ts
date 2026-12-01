@@ -1,6 +1,7 @@
 import { buildApp } from './app.js';
 import { env } from './config/env.js';
-import { disconnectDb } from './lib/db.js';
+import { disconnectDb, withSystem } from './lib/db.js';
+import { DEFAULT_TEMPLATE_BODY, PREVIOUS_DEFAULT_TEMPLATE_BODY } from './lib/default-template.js';
 import { redis } from './lib/redis.js';
 
 const app = await buildApp();
@@ -21,3 +22,11 @@ process.on('SIGTERM', () => void shutdown('SIGTERM'));
 process.on('SIGINT', () => void shutdown('SIGINT'));
 
 await app.listen({ host: env.HOST, port: env.PORT });
+
+// Lojas que nunca editaram o modelo padrão recebem a versão nova (com cláusula para iPhone e Android).
+// Contratos já gerados não mudam: o texto de cada um fica gravado e com hash.
+withSystem((tx) =>
+  tx.contractTemplate.updateMany({ where: { body: PREVIOUS_DEFAULT_TEMPLATE_BODY }, data: { body: DEFAULT_TEMPLATE_BODY, version: { increment: 1 } } }),
+)
+  .then((r) => r.count && app.log.info({ count: r.count }, 'modelo de contrato padrão atualizado'))
+  .catch((err) => app.log.warn({ err }, 'não foi possível atualizar o modelo padrão'));

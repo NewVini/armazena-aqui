@@ -8,6 +8,7 @@ import { badRequest, notFound } from '../lib/errors.js';
 import { tenantOf } from '../plugins/auth.js';
 import { audit } from '../lib/audit.js';
 import { decryptSeller } from '../services/contract.service.js';
+import { lookupCep, lookupCpf } from '../lib/lookup.js';
 
 const routes: FastifyPluginAsyncZod = async (app) => {
   app.addHook('preHandler', app.authenticate);
@@ -64,16 +65,30 @@ const routes: FastifyPluginAsyncZod = async (app) => {
       const tid = tenantOf(req);
       const d = cpfDigits(req.params.cpf);
       if (!isValidCpf(d)) throw badRequest('CPF inválido');
+      const found = await withTenant(tid, (tx) => tx.seller.findUnique({ where: { tenantId_cpfHash: { tenantId: tid, cpfHash: vault.cpfIndex(tid, d) } } }));
+      if (!found) {
+        // Fora da base da loja: tenta o provedor de CPF configurado pelo admin (só o nome).
+        const ext = await lookupCpf(d);
+        if (!ext) throw notFound('CPF não cadastrado');
+        await withTenant(tid, (tx) => audit(tx, { tenantId: tid, actorType: 'USER', actorId: req.user.sub, action: 'seller.cpf_lookup', entity: 'seller', ip: req.ip, meta: { source: 'provider' } }));
+        return { source: 'provider' as const, name: ext.name, birthDate: ext.birthDate };
+      }
       return withTenant(tid, async (tx) => {
-        const s = await tx.seller.findUnique({ where: { tenantId_cpfHash: { tenantId: tid, cpfHash: vault.cpfIndex(tid, d) } } });
-        if (!s) throw notFound('CPF não cadastrado');
+        const s = found;
         await audit(tx, { tenantId: tid, actorType: 'USER', actorId: req.user.sub, action: 'seller.pii_viewed', entity: 'seller', entityId: s.id, ip: req.ip, meta: { via: 'cpf_lookup' } });
         const p = decryptSeller(s);
         const count = await tx.purchase.count({ where: { tenantId: tid, sellerId: s.id, status: { not: 'CANCELED' } } });
-        return { id: s.id, ...p, cep: s.cep, previousPurchases: count };
+        return { source: 'store' as const, id: s.id, ...p, cep: s.cep, previousPurchases: count };
       });
     },
   );
+
+  /** Endereço pelo CEP (ViaCEP), consultado pelo servidor: o navegador só fala com o próprio site. */
+  app.get('/cep/:cep', { config: { rateLimit: { max: 60, timeWindow: '1 minute' } }, schema: { params: z.object({ cep: z.string().regex(/^\d{5}-?\d{3}$/) }) } }, async (req) => {
+    const r = await lookupCep(req.params.cep.replace('-', ''));
+    if (!r) throw notFound('CEP não encontrado');
+    return r;
+  });
 
   app.get('/:id', { schema: { params: z.object({ id: z.string().uuid() }) } }, async (req) => {
     const tid = tenantOf(req);

@@ -25,6 +25,7 @@ import contractRoutes from './modules/contracts.routes.js';
 import templateRoutes from './modules/templates.routes.js';
 import publicSignRoutes from './modules/public-sign.routes.js';
 import publicSiteRoutes from './modules/public-site.routes.js';
+import { billingRoutes, billingWebhook } from './modules/billing.routes.js';
 import reportRoutes from './modules/reports.routes.js';
 import brandingRoutes from './modules/branding.routes.js';
 import userRoutes from './modules/users.routes.js';
@@ -122,6 +123,8 @@ export async function buildApp() {
       await api.register(authRoutes, { prefix: '/auth' });
       await api.register(publicSignRoutes, { prefix: '/public' });
       await api.register(publicSiteRoutes, { prefix: '/public' });
+      await api.register(billingWebhook, { prefix: '/public' });
+      await api.register(billingRoutes, { prefix: '/billing' });
       await api.register(imeiRoutes, { prefix: '/imei' });
       await api.register(catalogRoutes, { prefix: '/catalog' });
       await api.register(sellerRoutes, { prefix: '/sellers' });

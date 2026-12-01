@@ -64,7 +64,7 @@
 .lp-pass{position:relative}
 .lp-pass input{padding-right:84px}
 .lp-pass button{position:absolute;right:6px;top:6px;height:34px;padding:0 10px;border:0;border-radius:8px;background:transparent;color:var(--muted);font-family:inherit;font-weight:600;font-size:13px;line-height:1;cursor:pointer}
-.lp-plan-pick{border:0;padding:0;margin:16px 0 0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.lp-plan-pick{border:0;padding:0;margin:16px 0 0;display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px}
 .lp-plan-pick legend{font-size:13px;font-weight:600;color:var(--muted);margin-bottom:6px;padding:0}
 .lp-plan-pick label{position:relative;display:grid;gap:1px;text-align:center;padding:10px 6px;border-radius:12px;border:1px solid color-mix(in srgb,var(--ink) 15%,transparent);cursor:pointer}
 .lp-plan-pick input{position:absolute;opacity:0;pointer-events:none}
@@ -128,7 +128,7 @@
 .lp-sec-item h3{font-size:19px;margin-top:4px}
 .lp-sec-item p{color:color-mix(in srgb,var(--on-d) 70%,transparent);font-size:15px}
 
-.lp-plans{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;margin-top:44px;align-items:start}
+.lp-plans{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(280px,100%),360px));justify-content:center;gap:18px;margin-top:44px;align-items:start}
 .lp-plan{position:relative;background:var(--card);border:1px solid var(--line);border-radius:22px;padding:28px;display:grid;gap:10px}
 .lp-plan.hl{border:2px solid var(--p);box-shadow:0 30px 60px -30px color-mix(in srgb,var(--p) 60%,transparent)}
 .lp-tag{position:absolute;top:-13px;left:28px;padding:4px 12px;border-radius:999px;background:var(--p);color:var(--on-p);font-size:12.5px;font-weight:700}

@@ -20,7 +20,7 @@ import { vault } from '../lib/vault.js';
 import { invalidate } from '../lib/redis.js';
 import { faceProvider } from '../providers/face.js';
 import { CONSENT_TEXT } from '../lib/default-template.js';
-import { decryptContractText, PAYMENT_LABEL } from '../services/contract.service.js';
+import { decryptContractText, paymentsText } from '../services/contract.service.js';
 import { storageLabel } from '../lib/pricing.js';
 
 const tokenParam = z.object({ token: z.string().min(30).max(64).regex(/^[A-Za-z0-9_-]+$/) });
@@ -31,7 +31,7 @@ async function loadByToken(token: string) {
     tx.contract.findUnique({
       where: { signTokenHash: sha256Hex(token) },
       include: {
-        purchase: { select: { model: true, storageGb: true, imei: true, price: true, paymentMethod: true, seller: { select: { name: true } } } },
+        purchase: { select: { brand: true, model: true, storageGb: true, imei: true, price: true, paymentMethod: true, payments: true, seller: { select: { name: true } } } },
         tenant: { select: { name: true, branding: true } },
       },
     }),
@@ -69,7 +69,7 @@ const routes: FastifyPluginAsyncZod = async (app) => {
       device: `${c.purchase.model} ${storageLabel(c.purchase.storageGb)}`,
       imeiEnding: c.purchase.imei.slice(-4),
       price: Number(c.purchase.price),
-      paymentMethod: PAYMENT_LABEL[c.purchase.paymentMethod],
+      paymentMethod: paymentsText(c.purchase),
       text: decryptContractText(c),
       consentText: CONSENT_TEXT,
       attemptsLeft: Math.max(0, env.MAX_SIGN_ATTEMPTS - c.signAttempts),

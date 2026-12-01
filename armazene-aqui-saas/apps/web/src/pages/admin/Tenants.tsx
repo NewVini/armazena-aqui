@@ -4,7 +4,7 @@ import { api, ApiError } from '../../lib/api';
 import { brl, fDate, maskCnpj, maskPhone } from '../../lib/format';
 import { Alert, Badge, Button, Card, DataTable, Kpi, Modal, PageHead, SelectField, Spinner, TextField, copyText, useToast } from '../../components/ui';
 
-interface T { id: string; name: string; slug: string; city: string; contactPhone: string | null; source: string | null; plan: 'ESSENCIAL' | 'PRO' | 'REDE'; status: string; createdAt: string; users: number; purchasesThisMonth: number; monthlyPrice: number }
+interface T { id: string; name: string; slug: string; city: string; contactPhone: string | null; source: string | null; subscriptionStatus: string | null; plan: 'ESSENCIAL' | 'PRO' | 'REDE'; status: string; createdAt: string; users: number; purchasesThisMonth: number; monthlyPrice: number }
 const STATUS: Record<string, { label: string; tone: 'ok' | 'brand' | 'bad' | 'warn' }> = { ACTIVE: { label: 'Ativa', tone: 'ok' }, TRIAL: { label: 'Teste', tone: 'brand' }, PAST_DUE: { label: 'Inadimplente', tone: 'bad' }, SUSPENDED: { label: 'Suspensa', tone: 'warn' } };
 const PLANS = { ESSENCIAL: 'Essencial', PRO: 'Pro', REDE: 'Rede' } as const;
 
@@ -43,7 +43,7 @@ export default function Tenants() {
             { key: 'u', label: 'Usuários', num: true, render: (t) => t.users },
             { key: 'c', label: 'Compras no mês', num: true, render: (t) => t.purchasesThisMonth },
             { key: 'd', label: 'Cliente desde', render: (t) => fDate(t.createdAt) },
-            { key: 's', label: 'Status', render: (t) => <Badge tone={STATUS[t.status]?.tone}>{STATUS[t.status]?.label}</Badge> },
+            { key: 's', label: 'Status', render: (t) => <><Badge tone={STATUS[t.status]?.tone}>{STATUS[t.status]?.label}</Badge>{t.subscriptionStatus && <span className="t2">Mercado Pago: {({ authorized: 'assinatura ativa', pending: 'aguardando pagamento', paused: 'pausada', cancelled: 'cancelada' } as Record<string, string>)[t.subscriptionStatus] ?? t.subscriptionStatus}</span>}</> },
             { key: 'a', label: 'Ação', render: (t) => <select className="select" aria-label={`Status de ${t.name}`} value={t.status} onChange={(e) => patch(t.id, { status: e.target.value })}>{Object.entries(STATUS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}</select> },
           ]}
         />

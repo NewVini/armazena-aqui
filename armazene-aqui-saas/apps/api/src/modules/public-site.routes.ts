@@ -17,7 +17,7 @@ const routes: FastifyPluginAsyncZod = async (app) => {
   app.get('/site', async (_req, reply) => {
     const s = await getSite();
     reply.header('cache-control', 'public, max-age=60');
-    return { ...s, plans: s.showPricing ? s.plans : [] };
+    return { ...s, plans: s.showPricing ? s.plans.filter((p) => p.enabled) : [] };
   });
 
   app.post(
@@ -52,7 +52,7 @@ const routes: FastifyPluginAsyncZod = async (app) => {
       const phone = b.phone.replace(/\D/g, '');
       if (phone.length < 10 || phone.length > 13) throw badRequest('WhatsApp inválido. Use DDD e número.');
       const email = b.email.toLowerCase();
-      const plan = site.showPricing && b.plan ? b.plan : site.defaultPlan;
+      const plan = site.showPricing && b.plan && site.plans.find((p) => p.id === b.plan)?.enabled ? b.plan : site.defaultPlan;
       const passwordHash = await argon2.hash(b.password, ARGON);
 
       await withSystem(async (tx) => {

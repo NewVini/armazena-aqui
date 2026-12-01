@@ -208,12 +208,12 @@ export default function Landing({ focusSignup = false }: { focusSignup?: boolean
         <section className="lp-sec" id="planos">
           <div className="lp-in">
             <span className="lp-kicker">Planos</span>
-            <h2>Escolha o plano da sua loja</h2>
-            {site.trialDays > 0 && <p className="lp-lead">Todos começam com {site.trialDays} dias grátis. Você só paga se continuar.</p>}
+            <h2>{site.plans.length === 1 ? 'Um plano com tudo incluído' : 'Escolha o plano da sua loja'}</h2>
+            {site.trialDays > 0 && <p className="lp-lead">{site.plans.length === 1 ? `Comece com ${site.trialDays} dias grátis. Depois, cobrança mensal sem fidelidade.` : `Todos começam com ${site.trialDays} dias grátis. Você só paga se continuar.`}</p>}
             <div className="lp-plans">
               {site.plans.map((p) => (
                 <article key={p.id} className={`lp-plan${p.highlight ? ' hl' : ''}`}>
-                  {p.highlight && <span className="lp-tag">Mais escolhido</span>}
+                  {p.highlight && site.plans.length > 1 && <span className="lp-tag">Mais escolhido</span>}
                   <h3>{p.name}</h3>
                   <p className="lp-plan-d">{p.description}</p>
                   <p className="lp-price"><b>{brl(p.price).replace(',00', '')}</b><span>/mês</span></p>
@@ -342,7 +342,7 @@ function SignupCard({ site, loaded, plan, setPlan }: { site: Site; loaded: boole
           <span className={errors.password ? 'lp-err' : 'lp-hint'} id="su-password-h">{errors.password ?? 'Mínimo de 10 caracteres, com letras e números.'}</span>
         </div>
       </div>
-      {site.showPricing && site.plans.length > 0 && (
+      {site.showPricing && site.plans.length > 1 && (
         <fieldset className="lp-plan-pick">
           <legend>Plano</legend>
           {site.plans.map((p) => (

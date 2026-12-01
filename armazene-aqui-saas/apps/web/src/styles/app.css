@@ -269,3 +269,26 @@ tr.click{cursor:pointer}tr.click:hover td{background:var(--surface-2)}
 .sp-body span{flex:1 1 80px;display:grid;gap:2px;padding:8px 10px;border-radius:10px;background:#fff;border:1px solid rgba(0,0,0,.08)}
 .sp-body span.hl{border:2px solid var(--p)}
 .sp-body em{color:#6b7280}
+
+/* Consulta guiada de IMEI */
+.imei-manual{display:grid;gap:10px;margin-top:10px;padding:14px;border-radius:14px;background:var(--surface-2)}
+.im-step{display:flex;gap:12px;align-items:flex-start}
+.im-step.off{opacity:.55}
+.im-n{width:26px;height:26px;border-radius:50%;background:var(--brand);color:var(--on-brand);display:grid;place-items:center;font-weight:700;font-size:13px;flex:none;margin-top:1px}
+.btn.disabled{opacity:.5;pointer-events:none}
+
+/* Pagamento dividido */
+.pay-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px}
+.pay-row .select{flex:1 1 150px}
+.pay-row input[type=number]{width:120px;flex:none}
+.pay-row .pay-other{flex:1 1 100%}
+.hint.err{color:var(--bad)}
+
+/* Integrações e assinatura */
+.radio-li{cursor:pointer;align-items:flex-start}
+.radio-li input{margin-top:5px;width:18px;height:18px;accent-color:var(--brand)}
+.bill{display:flex;align-items:center;justify-content:space-between;gap:18px;flex-wrap:wrap}
+.bill-price{display:flex;align-items:baseline;gap:4px;margin:4px 0 10px}
+.bill-price b{font-size:40px;font-weight:800;letter-spacing:-.03em}
+.bill-price span{color:var(--muted)}
+.bill-list{margin:0;padding-left:18px;display:grid;gap:8px;color:var(--muted)}

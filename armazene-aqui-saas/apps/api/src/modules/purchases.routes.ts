@@ -7,11 +7,12 @@ import { vault } from '../lib/vault.js';
 import { badRequest, conflict, notFound, unprocessable } from '../lib/errors.js';
 import { requireRole, tenantOf } from '../plugins/auth.js';
 import { audit } from '../lib/audit.js';
-import { findModel } from '../lib/pricing.js';
 import { sha256Hex } from '../lib/crypto.js';
 import { MAX_TEMPLATE_LENGTH } from '../lib/template.js';
 import { invalidate } from '../lib/redis.js';
-import { buildContext, contractNumber, newSignToken, renderContract, PAYMENT_LABEL } from '../services/contract.service.js';
+import { buildContext, contractNumber, newSignToken, renderContract, PAYMENT_LABEL, paymentsText, type PaymentKey } from '../services/contract.service.js';
+
+const PAYMENT_KEYS = Object.keys(PAYMENT_LABEL) as [PaymentKey, ...PaymentKey[]];
 import { CONDITIONS } from '../lib/pricing.js';
 
 const IMEI_CHECK_MAX_AGE_MIN = 60;
@@ -19,16 +20,22 @@ const IMEI_CHECK_MAX_AGE_MIN = 60;
 const createSchema = z.object({
   imeiCheckId: z.string().uuid(),
   device: z.object({
-    model: z.string().max(60),
-    storageGb: z.number().int().positive(),
-    color: z.string().min(1).max(40),
+    brand: z.string().trim().min(2).max(30).default('Apple'),
+    model: z.string().trim().min(2, 'Informe o modelo').max(80),
+    storageGb: z.number().int().min(1).max(4096),
+    color: z.string().trim().max(40).default(''),
     batteryHealth: z.number().int().min(0).max(100),
     condition: z.enum(['A', 'B', 'C', 'D']),
     accessories: z.object({ box: z.boolean(), cable: z.boolean(), invoice: z.boolean() }),
     notes: z.string().max(500).optional(),
   }),
   price: z.number().positive().max(100_000),
-  paymentMethod: z.enum(['PIX', 'TRANSFER', 'CASH']),
+  paymentMethod: z.enum(PAYMENT_KEYS).optional(),
+  payments: z
+    .array(z.object({ method: z.enum(PAYMENT_KEYS), amount: z.number().positive().max(100_000), label: z.string().trim().max(40).optional() }))
+    .min(1)
+    .max(6)
+    .optional(),
   seller: z.object({
     cpf: z.string().max(14),
     name: z.string().trim().min(5).max(120),
@@ -46,7 +53,7 @@ const createSchema = z.object({
 const listQuery = z.object({
   q: z.string().max(80).optional(),
   status: z.enum(['AWAITING_SIGNATURE', 'IN_STOCK', 'IN_REVIEW', 'SOLD', 'CANCELED']).optional(),
-  model: z.string().max(60).optional(),
+  model: z.string().max(80).optional(),
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(20),
   sort: z.enum(['createdAt', 'price', 'model', 'batteryHealth']).default('createdAt'),
@@ -82,9 +89,11 @@ const routes: FastifyPluginAsyncZod = async (app) => {
     const b = req.body;
     const cpf = cpfDigits(b.seller.cpf);
     if (!isValidCpf(cpf)) throw badRequest('CPF inválido');
-    const model = findModel(b.device.model);
-    if (!model) throw badRequest('Modelo desconhecido');
-    if (!model.storages.includes(b.device.storageGb)) throw badRequest('Capacidade não existe para este modelo');
+    // Uma ou mais formas de pagamento; a soma precisa bater com o valor da compra.
+    const payments = b.payments ?? [{ method: b.paymentMethod ?? 'PIX', amount: b.price }];
+    const sum = payments.reduce((a, x) => a + x.amount, 0);
+    if (Math.abs(sum - b.price) > 0.009) throw badRequest(`A soma das formas de pagamento (${sum.toFixed(2)}) é diferente do valor da compra (${b.price.toFixed(2)})`);
+    if (payments.some((x) => x.method === 'OTHER' && !x.label)) throw badRequest('Descreva a forma de pagamento "Outra"');
 
     const sign = newSignToken();
     const result = await withTenant(tid, async (tx) => {
@@ -127,7 +136,8 @@ const routes: FastifyPluginAsyncZod = async (app) => {
         data: {
           tenantId: tid,
           code: 1000 + counter.purchaseSeq,
-          model: model.name,
+          brand: b.device.brand,
+          model: b.device.model,
           storageGb: b.device.storageGb,
           color: b.device.color,
           imei: check.imei,
@@ -136,7 +146,8 @@ const routes: FastifyPluginAsyncZod = async (app) => {
           accessories: b.device.accessories,
           notes: b.device.notes ?? null,
           price: b.price,
-          paymentMethod: b.paymentMethod,
+          paymentMethod: payments[0]!.method,
+          payments: payments.length > 1 || payments[0]!.method === 'OTHER' ? payments : undefined,
           sellerId: seller.id,
           userId: req.user.sub,
           imeiCheckId: check.id,
@@ -203,7 +214,7 @@ const routes: FastifyPluginAsyncZod = async (app) => {
           skip: (q.page - 1) * q.pageSize,
           take: q.pageSize,
           select: {
-            id: true, code: true, model: true, storageGb: true, color: true, imei: true, batteryHealth: true, condition: true,
+            id: true, code: true, brand: true, model: true, storageGb: true, color: true, imei: true, batteryHealth: true, condition: true,
             price: true, status: true, createdAt: true,
             seller: { select: { name: true, cpfHint: true } },
             contract: { select: { id: true, status: true } },
@@ -237,7 +248,7 @@ const routes: FastifyPluginAsyncZod = async (app) => {
         ...p,
         price: Number(p.price),
         conditionLabel: CONDITIONS[p.condition].label,
-        paymentLabel: PAYMENT_LABEL[p.paymentMethod],
+        paymentLabel: paymentsText(p),
         seller: { ...p.seller, cpfMasked: maskCpf(p.seller.cpfHint) },
       };
     });
@@ -277,7 +288,7 @@ const routes: FastifyPluginAsyncZod = async (app) => {
     const lines = rows.map((p) =>
       [
         `AQ${p.code}`, p.createdAt.toISOString(), p.model, p.storageGb, p.color, p.imei, p.batteryHealth, CONDITIONS[p.condition].label,
-        Number(p.price).toFixed(2).replace('.', ','), PAYMENT_LABEL[p.paymentMethod], p.seller.name, maskCpf(p.seller.cpfHint), p.user.name, p.status,
+        Number(p.price).toFixed(2).replace('.', ','), paymentsText(p), p.seller.name, maskCpf(p.seller.cpfHint), p.user.name, p.status,
         p.imeiCheck.status, p.imeiCheck.protocol,
       ].map(esc).join(';'),
     );

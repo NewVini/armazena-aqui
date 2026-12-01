@@ -6,7 +6,7 @@
  * consulta não puder ser feita, a compra não avança (status UNAVAILABLE).
  */
 import { createHash } from 'node:crypto';
-import { env } from '../config/env.js';
+import { imeiMode } from '../lib/platform.js';
 import { isValidImei } from '../lib/imei.js';
 
 export type ImeiStatus = 'REGULAR' | 'BLOCKED' | 'INVALID' | 'UNAVAILABLE';
@@ -71,7 +71,16 @@ class HttpImeiProvider implements ImeiProvider {
   }
 }
 
-export const imeiProvider: ImeiProvider =
-  env.IMEI_PROVIDER === 'http' && env.IMEI_PROVIDER_URL && env.IMEI_PROVIDER_TOKEN
-    ? new HttpImeiProvider(env.IMEI_PROVIDER_URL, env.IMEI_PROVIDER_TOKEN)
-    : new MockImeiProvider();
+const mock = new MockImeiProvider();
+
+/**
+ * Provedor efetivo, conforme o admin configurou em Integrações:
+ * "api" (provedor contratado), "mock" (simulação para testes) ou null no modo manual
+ * (o atendente consulta a base nacional e registra o resultado).
+ */
+export async function resolveImeiProvider(): Promise<ImeiProvider | null> {
+  const m = await imeiMode();
+  if (m.mode === 'api' && m.token) return new HttpImeiProvider(m.apiUrl, m.token);
+  if (m.mode === 'mock') return mock;
+  return null;
+}

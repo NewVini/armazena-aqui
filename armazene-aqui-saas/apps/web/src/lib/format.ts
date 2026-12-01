@@ -54,7 +54,35 @@ export const IMEI_STATUS: Record<string, { label: string; tone: Tone }> = {
 };
 export const ROLE_LABEL: Record<string, string> = { PLATFORM_ADMIN: 'Administrador da plataforma', OWNER: 'Proprietário', MANAGER: 'Gerente', ATTENDANT: 'Atendente' };
 export const CONDITION_LABEL: Record<string, string> = { A: 'Excelente', B: 'Bom', C: 'Marcas de uso', D: 'Com defeito' };
-export const PAYMENT_LABEL: Record<string, string> = { PIX: 'Pix', TRANSFER: 'Transferência', CASH: 'Dinheiro' };
+export const PAYMENT_LABEL: Record<string, string> = {
+  PIX: 'Pix',
+  TRANSFER: 'Transferência',
+  CASH: 'Dinheiro',
+  DEBIT_CARD: 'Cartão de débito',
+  CREDIT_CARD: 'Cartão de crédito',
+  TRADE_IN: 'Troca por outro aparelho',
+  STORE_CREDIT: 'Crédito na loja',
+  OTHER: 'Outra forma',
+};
+export interface PaymentLine { method: string; amount: number; label?: string }
+/** Mesma regra do servidor: "Pix" ou "Pix (R$ 1.000,00) + Dinheiro (R$ 150,00)". */
+export function paymentsText(lines: PaymentLine[]) {
+  const name = (l: PaymentLine) => (l.method === 'OTHER' && l.label ? l.label : PAYMENT_LABEL[l.method] ?? l.method);
+  if (lines.length <= 1) return lines[0] ? name(lines[0]) : '';
+  return lines.map((l) => `${name(l)} (${brl(l.amount)})`).join(' + ');
+}
+/** Mesma regra do servidor: conta a desvincular conforme a marca. */
+export const linkedAccount = (brand: string) =>
+  /apple|iphone/i.test(brand)
+    ? 'seu Apple ID (iCloud), com o recurso "Buscar iPhone" desativado'
+    : `sua conta Google e da fabricante${brand && !/outra/i.test(brand) ? ` (${brand})` : ''}, com o recurso "Encontre meu dispositivo" desativado`;
+/** "128", "128 GB", "1tb", "1 TB" → GB. */
+export function parseStorage(v: string): number {
+  const m = v.trim().toLowerCase().replace(',', '.').match(/^(\d+(?:\.\d+)?)\s*(tb|gb|g|t)?$/);
+  if (!m) return 0;
+  const n = Number(m[1]);
+  return Math.round(m[2]?.startsWith('t') ? n * 1024 : n);
+}
 export type Tone = 'ok' | 'bad' | 'warn' | 'brand' | 'neutral';
 
 /** Escolhe texto branco ou escuro sobre a cor da marca (contraste). */

@@ -1,44 +1,59 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { QRCodeSVG } from 'qrcode.react';
 import { api, ApiError } from '../lib/api';
 import { useBranding } from '../lib/branding';
-import { brl, CONDITION_LABEL, digits, fDateTime, isValidCpf, maskCep, maskCpf, maskPhone, PAYMENT_LABEL, storage } from '../lib/format';
+import { brl, CONDITION_LABEL, digits, fDateTime, isValidCpf, linkedAccount, maskCep, maskCpf, maskPhone, parseStorage, PAYMENT_LABEL, paymentsText, storage, type PaymentLine } from '../lib/format';
 import { Icon } from '../components/Icon';
+import { ImeiVerify, type ImeiResult } from '../components/ImeiVerify';
 import { Alert, Badge, Button, Card, Field, PageHead, SelectField, Spinner, TextArea, TextField, copyText, useToast } from '../components/ui';
 
 /* ---------- tipos ---------- */
+interface CatalogModel { name: string; brand: string; basePrice: number; storages: number[]; colors: string[] }
 interface Catalog {
-  models: Array<{ name: string; basePrice: number; storages: number[]; colors: string[] }>;
+  models: CatalogModel[];
+  brands: string[];
+  commonStorages: number[];
   storageFactors: number[];
   conditions: Record<'A' | 'B' | 'C' | 'D', { label: string; factor: number }>;
 }
-interface ImeiResult { id: string; imei: string; status: 'REGULAR' | 'BLOCKED' | 'INVALID' | 'UNAVAILABLE'; reason: string; protocol: string | null; model: string | null; checkedAt: string }
 interface CreateResult { purchase: { id: string; code: number }; contract: { id: string; number: string; expiresAt: string }; signUrl: string }
 type Cond = 'A' | 'B' | 'C' | 'D';
 
 interface Draft {
   imei: string; check: ImeiResult | null;
-  model: string; storageGb: number; color: string; batteryHealth: number; condition: Cond;
+  brand: string; model: string; storageText: string; color: string; batteryHealth: number; condition: Cond;
   accessories: { box: boolean; cable: boolean; invoice: boolean }; notes: string;
   price: number; priceTouched: boolean;
+  payments: PaymentLine[];
   seller: { cpf: string; name: string; rg: string; phone: string; email: string; cep: string; address: string; city: string };
-  paymentMethod: 'PIX' | 'TRANSFER' | 'CASH';
   templateId: string; customText: string | null;
 }
 
 const STEPS = ['Aparelho', 'Vendedor', 'Contrato', 'Assinatura', 'Concluído'];
+const OTHER_BRAND = 'Outra';
 
-function suggest(cat: Catalog, d: Pick<Draft, 'model' | 'storageGb' | 'condition' | 'batteryHealth'>) {
-  const m = cat.models.find((x) => x.name === d.model);
-  if (!m) return 0;
-  const si = Math.max(0, m.storages.indexOf(d.storageGb));
-  let v = m.basePrice * (cat.storageFactors[si] ?? 1) * cat.conditions[d.condition].factor;
+const findModel = (cat: Catalog, name: string) => cat.models.find((m) => m.name.toLowerCase() === name.trim().toLowerCase());
+const storageIdx = (list: number[], gb: number) => {
+  const s = [...list].sort((a, b) => a - b);
+  const e = s.indexOf(gb);
+  if (e >= 0) return e;
+  let i = 0;
+  s.forEach((x, j) => { if (x <= gb) i = j; });
+  return i;
+};
+function suggest(cat: Catalog, d: Draft) {
+  const m = findModel(cat, d.model);
+  const gb = parseStorage(d.storageText);
+  if (!m || !gb) return 0;
+  let v = m.basePrice * (cat.storageFactors[storageIdx(m.storages, gb)] ?? 1) * cat.conditions[d.condition].factor;
   if (d.batteryHealth < 80) v *= 0.9;
   else if (d.batteryHealth >= 95) v *= 1.04;
   return Math.round(v / 50) * 50;
 }
+/** Com uma só forma, o valor dela acompanha o valor da compra. */
+const effectivePayments = (d: Draft): PaymentLine[] => (d.payments.length === 1 ? [{ ...d.payments[0]!, amount: d.price }] : d.payments);
 
 /** Mesma regra de preenchimento do servidor, só para pré-visualizar. O texto oficial é gerado na API. */
 function preview(body: string, d: Draft, company: { legalName: string; cnpj: string; address: string; city: string }) {
@@ -48,24 +63,26 @@ function preview(body: string, d: Draft, company: { legalName: string; cnpj: str
     loja_razao: company.legalName, loja_cnpj: company.cnpj, loja_endereco: company.address, loja_cidade: company.city,
     vendedor_nome: d.seller.name, vendedor_cpf: maskCpf(d.seller.cpf), vendedor_rg: d.seller.rg, vendedor_endereco: [d.seller.address, d.seller.city].filter(Boolean).join(', '),
     vendedor_telefone: d.seller.phone, vendedor_email: d.seller.email,
-    aparelho_modelo: d.model, aparelho_capacidade: storage(d.storageGb), aparelho_cor: d.color, aparelho_imei: d.check?.imei ?? d.imei,
+    aparelho_marca: d.brand, aparelho_modelo: d.model, conta_vinculada: linkedAccount(d.brand),
+    aparelho_capacidade: storage(parseStorage(d.storageText)), aparelho_cor: d.color, aparelho_imei: d.check?.imei ?? d.imei,
     aparelho_bateria: `${d.batteryHealth}%`, aparelho_condicao: CONDITION_LABEL[d.condition] ?? '', aparelho_acessorios: acc,
-    valor: brl(d.price), forma_pagamento: PAYMENT_LABEL[d.paymentMethod] ?? '', status_imei: 'sem restrição', protocolo_consulta: d.check?.protocol ?? '—',
+    valor: brl(d.price), forma_pagamento: paymentsText(effectivePayments(d)), status_imei: 'sem restrição', protocolo_consulta: d.check?.protocol ?? '—',
   };
   return body.replace(/\{\{\s*([a-z_]+)\s*\}\}/g, (_m, k: string) => ctx[k] || '________');
 }
 
 const emptyDraft = (): Draft => ({
-  imei: '', check: null, model: 'iPhone 13', storageGb: 128, color: 'Meia-noite', batteryHealth: 88, condition: 'B',
+  imei: '', check: null, brand: 'Apple', model: '', storageText: '', color: '', batteryHealth: 88, condition: 'B',
   accessories: { box: false, cable: true, invoice: false }, notes: '', price: 0, priceTouched: false,
-  seller: { cpf: '', name: '', rg: '', phone: '', email: '', cep: '', address: '', city: '' }, paymentMethod: 'PIX', templateId: '', customText: null,
+  payments: [{ method: 'PIX', amount: 0 }],
+  seller: { cpf: '', name: '', rg: '', phone: '', email: '', cep: '', address: '', city: '' }, templateId: '', customText: null,
 });
 
 export default function NewPurchase() {
   const [step, setStep] = useState(1);
   const [d, setD] = useState<Draft>(emptyDraft);
   const [created, setCreated] = useState<CreateResult | null>(null);
-  const cat = useQuery({ queryKey: ['catalog'], queryFn: () => api<Catalog>('/api/catalog/models'), staleTime: 5 * 60_000 });
+  const cat = useQuery({ queryKey: ['catalog'], queryFn: () => api<Catalog>('/api/catalog/models'), staleTime: 60_000 });
   const set = useCallback((patch: Partial<Draft>) => setD((x) => ({ ...x, ...patch })), []);
   const restart = () => { setD(emptyDraft()); setCreated(null); setStep(1); };
 
@@ -85,11 +102,11 @@ export default function NewPurchase() {
       {step === 3 && <StepContract d={d} set={set} onBack={() => setStep(2)} onCreated={(r) => { setCreated(r); setStep(4); }} />}
       {step === 4 && created && <StepSign created={created} onDone={() => setStep(5)} />}
       {step === 5 && created && (
-        <Card className="auth-card" >
+        <Card className="auth-card">
           <div style={{ textAlign: 'center' }}>
             <div className="okc"><Icon name="check" /></div>
             <h2 style={{ fontSize: 24 }}>Compra registrada</h2>
-            <p className="muted">{d.model} {storage(d.storageGb)} de {d.seller.name} por {brl(d.price)}. Código AQ{created.purchase.code}.</p>
+            <p className="muted">{d.model} {storage(parseStorage(d.storageText))} de {d.seller.name} por {brl(d.price)}. Código AQ{created.purchase.code}.</p>
             <div className="row" style={{ justifyContent: 'center', marginTop: 18 }}>
               <Link className="btn" to="/contratos"><Icon name="doc" />Ver contratos</Link>
               <Button variant="primary" icon="plus" onClick={restart}>Nova compra</Button>
@@ -103,51 +120,55 @@ export default function NewPurchase() {
 
 /* ---------- Etapa 1: aparelho ---------- */
 function StepDevice({ cat, d, set, onNext }: { cat: Catalog; d: Draft; set: (p: Partial<Draft>) => void; onNext: () => void }) {
-  const toast = useToast();
-  const model = cat.models.find((m) => m.name === d.model) ?? cat.models[0]!;
+  const known = findModel(cat, d.model);
+  const brandList = cat.brands.filter((b) => b !== OTHER_BRAND);
+  const customBrand = !brandList.includes(d.brand);
+  const brandModels = cat.models.filter((m) => (customBrand ? !brandList.includes(m.brand) : m.brand === d.brand));
+  const storages = known?.storages.length ? known.storages : cat.commonStorages;
+  const gb = parseStorage(d.storageText);
   const sug = suggest(cat, d);
   useEffect(() => {
-    if (!d.priceTouched && d.price !== sug) set({ price: sug });
+    if (!d.priceTouched && sug && d.price !== sug) set({ price: sug });
   }, [sug, d.priceTouched, d.price, set]);
 
-  const check = useMutation({
-    mutationFn: () => api<ImeiResult>('/api/imei/check', { body: { imei: d.imei } }),
-    onSuccess: (r) => {
-      const patch: Partial<Draft> = { check: r };
-      const m = r.model ? cat.models.find((x) => x.name === r.model) : undefined;
-      if (m) { Object.assign(patch, { model: m.name, storageGb: m.storages[0], color: m.colors[0] }); toast(`Modelo identificado: ${m.name}`); }
-      set(patch);
-    },
-    onError: (e) => toast(e instanceof ApiError ? e.message : 'Falha na consulta', true),
-  });
-
-  const valid = d.check && d.check.imei === digits(d.imei) && d.check.status === 'REGULAR';
-  const a = d.check && d.check.imei === digits(d.imei) ? d.check : null;
+  const pays = effectivePayments(d);
+  const paid = pays.reduce((a, p) => a + (p.amount || 0), 0);
+  const diff = Math.round((d.price - paid) * 100) / 100;
+  const payOk = d.payments.length === 1 ? true : diff === 0 && pays.every((p) => p.amount > 0);
+  const otherOk = pays.every((p) => p.method !== 'OTHER' || (p.label ?? '').trim().length >= 2);
+  const imeiOk = !!d.check && d.check.imei === digits(d.imei) && d.check.status === 'REGULAR';
+  const deviceOk = d.model.trim().length >= 2 && gb > 0 && d.brand.trim().length >= 2;
+  const setPay = (i: number, p: Partial<PaymentLine>) => set({ payments: d.payments.map((x, j) => (j === i ? { ...x, ...p } : x)) });
 
   return (
     <div className="grid gm">
       <Card title="Identificação do aparelho">
-        <Field label="IMEI" htmlFor="imei" hint="Peça ao cliente para discar *#06#.">
-          <div className="row">
-            <input id="imei" className="input" inputMode="numeric" maxLength={15} autoComplete="off" placeholder="15 dígitos" value={d.imei} onChange={(e) => set({ imei: digits(e.target.value).slice(0, 15) })} onKeyDown={(e) => e.key === 'Enter' && d.imei.length === 15 && check.mutate()} />
-            <Button variant="primary" icon="shield" loading={check.isPending} disabled={d.imei.length !== 15} onClick={() => check.mutate()}>Consultar IMEI</Button>
-          </div>
-        </Field>
-        {a?.status === 'REGULAR' && <Alert tone="ok" icon="shield" title="IMEI sem restrição na base de aparelhos impedidos">Protocolo {a.protocol} · {fDateTime(a.checkedAt)}</Alert>}
-        {a?.status === 'BLOCKED' && <Alert tone="bad" icon="alert" title={`IMEI com restrição: ${a.reason}`}>Não prossiga com a compra. Protocolo {a.protocol}.</Alert>}
-        {a && (a.status === 'INVALID' || a.status === 'UNAVAILABLE') && <Alert tone="warn" icon="alert" title={a.reason} />}
+        <ImeiVerify imei={d.imei} onImei={(v) => set({ imei: v })} result={d.check} onResult={(r) => set({ check: r, ...(r.model && !d.model ? { model: r.model } : {}) })} />
 
         <div className="fgrid" style={{ marginTop: 16 }}>
-          <SelectField label="Modelo" value={d.model} onChange={(e) => { const m = cat.models.find((x) => x.name === e.target.value)!; set({ model: m.name, storageGb: m.storages[0]!, color: m.colors[0]! }); }}>
-            {cat.models.map((m) => <option key={m.name}>{m.name}</option>)}
-          </SelectField>
-          <SelectField label="Capacidade" value={d.storageGb} onChange={(e) => set({ storageGb: Number(e.target.value) })}>
-            {model.storages.map((s) => <option key={s} value={s}>{storage(s)}</option>)}
-          </SelectField>
-          <SelectField label="Cor" value={d.color} onChange={(e) => set({ color: e.target.value })}>
-            {model.colors.map((c) => <option key={c}>{c}</option>)}
-          </SelectField>
-          <TextField label="Saúde da bateria (%)" type="number" min={50} max={100} value={d.batteryHealth} onChange={(e) => set({ batteryHealth: Math.min(100, Number(e.target.value) || 0) })} />
+          <Field label="Marca" span>
+            <div className="chips" role="radiogroup" aria-label="Marca">
+              {brandList.map((b) => (
+                <button key={b} type="button" className="chip" role="radio" aria-checked={d.brand === b} onClick={() => set({ brand: b, model: d.brand === b ? d.model : '', color: '' })}>{b}</button>
+              ))}
+              <button type="button" className="chip" role="radio" aria-checked={customBrand} onClick={() => set({ brand: customBrand ? d.brand : '', model: '', color: '' })}>Outra</button>
+            </div>
+          </Field>
+          {customBrand && <TextField label="Nome da marca" placeholder="Ex.: Asus, LG, Nokia" maxLength={30} value={d.brand} onChange={(e) => set({ brand: e.target.value })} />}
+          <Field label="Modelo" htmlFor="pm-model" hint={known ? 'Na sua tabela de preços' : d.model ? 'Fora da tabela: informe o valor da compra' : 'Digite ou escolha da lista'}>
+            <input id="pm-model" className="input" list="pm-models" autoComplete="off" maxLength={80} placeholder={d.brand === 'Apple' ? 'Ex.: iPhone 13' : 'Ex.: Galaxy S23'} value={d.model}
+              onChange={(e) => { const v = e.target.value; const m = findModel(cat, v); set({ model: v, ...(m ? { brand: m.brand, storageText: m.storages[0] ? storage(m.storages[0]) : d.storageText } : {}) }); }} />
+            <datalist id="pm-models">{brandModels.map((m) => <option key={m.name} value={m.name} />)}</datalist>
+          </Field>
+          <Field label="Capacidade" htmlFor="pm-storage" hint={d.storageText && !gb ? 'Use o formato 128 GB ou 1 TB' : undefined}>
+            <input id="pm-storage" className="input" list="pm-storages" autoComplete="off" placeholder="Ex.: 128 GB" value={d.storageText} aria-invalid={(!!d.storageText && !gb) || undefined} onChange={(e) => set({ storageText: e.target.value })} />
+            <datalist id="pm-storages">{storages.map((s) => <option key={s} value={storage(s)} />)}</datalist>
+          </Field>
+          <Field label="Cor" htmlFor="pm-color">
+            <input id="pm-color" className="input" list="pm-colors" autoComplete="off" maxLength={40} placeholder="Ex.: Preto" value={d.color} onChange={(e) => set({ color: e.target.value })} />
+            <datalist id="pm-colors">{(known?.colors ?? []).map((c) => <option key={c} value={c} />)}</datalist>
+          </Field>
+          <TextField label="Saúde da bateria (%)" type="number" min={0} max={100} value={d.batteryHealth} onChange={(e) => set({ batteryHealth: Math.min(100, Number(e.target.value) || 0) })} />
           <Field label="Condição" span>
             <div className="chips" role="radiogroup" aria-label="Condição">
               {(Object.keys(cat.conditions) as Cond[]).map((k) => (
@@ -170,16 +191,41 @@ function StepDevice({ cat, d, set, onNext }: { cat: Catalog; d: Draft; set: (p: 
         </div>
       </Card>
 
-      <Card title="Avaliação" className="sticky">
-        <div className="sug"><span>Valor sugerido pela tabela</span><b>{brl(sug)}</b><small>{d.model} {storage(d.storageGb)} · {CONDITION_LABEL[d.condition]} · bateria {d.batteryHealth}%</small></div>
-        <TextField label="Valor da compra (R$)" type="number" min={0} step={50} value={d.price} onChange={(e) => set({ price: Number(e.target.value), priceTouched: true })} />
-        <button className="link" onClick={() => set({ priceTouched: false })}>Usar valor sugerido</button>
-        <div className="ck">
-          <div><span className={`dot${a ? ' y' : ''}`}>{a && <Icon name="check" />}</span>IMEI consultado</div>
-          <div><span className={`dot${valid ? ' y' : ''}`}>{valid && <Icon name="check" />}</span>Sem restrição de roubo, furto ou extravio</div>
+      <Card title="Avaliação e pagamento" className="sticky">
+        {sug ? (
+          <div className="sug"><span>Valor sugerido pela tabela</span><b>{brl(sug)}</b><small>{d.model} {storage(gb)} · {CONDITION_LABEL[d.condition]} · bateria {d.batteryHealth}%</small></div>
+        ) : (
+          <p className="hint" style={{ marginTop: 0 }}>{d.model ? 'Modelo fora da sua tabela de preços: informe o valor da compra.' : 'Escolha o modelo para ver o valor sugerido.'}</p>
+        )}
+        <TextField label="Valor da compra (R$)" type="number" min={0} step={50} value={d.price || ''} onChange={(e) => set({ price: Number(e.target.value), priceTouched: true })} />
+        {!!sug && <button className="link" onClick={() => set({ priceTouched: false })}>Usar valor sugerido</button>}
+
+        <div className="pay">
+          <div className="label" style={{ marginTop: 14 }}>Forma de pagamento</div>
+          {d.payments.map((p, i) => (
+            <div className="pay-row" key={i}>
+              <select className="select" aria-label={`Forma de pagamento ${i + 1}`} value={p.method} onChange={(e) => setPay(i, { method: e.target.value, label: e.target.value === 'OTHER' ? p.label ?? '' : undefined })}>
+                {Object.entries(PAYMENT_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+              </select>
+              {d.payments.length > 1 && <input className="input" type="number" min={0} step="0.01" aria-label={`Valor da forma ${i + 1}`} placeholder="R$" value={p.amount || ''} onChange={(e) => setPay(i, { amount: Number(e.target.value) })} />}
+              {d.payments.length > 1 && <button className="x" aria-label={`Remover forma ${i + 1}`} onClick={() => set({ payments: d.payments.filter((_, j) => j !== i) })}><Icon name="x" /></button>}
+              {p.method === 'OTHER' && <input className="input pay-other" placeholder="Qual? Ex.: vale, boleto" maxLength={40} aria-label="Descrição da forma de pagamento" value={p.label ?? ''} onChange={(e) => setPay(i, { label: e.target.value })} />}
+            </div>
+          ))}
+          {d.payments.length < 6 && (
+            <button className="link" onClick={() => set({ payments: d.payments.length === 1 ? [{ ...d.payments[0]!, amount: d.price }, { method: 'CASH', amount: 0 }] : [...d.payments, { method: 'CASH', amount: Math.max(0, diff) }] })}>
+              + Adicionar outra forma de pagamento
+            </button>
+          )}
+          {d.payments.length > 1 && <p className={`hint${diff ? ' err' : ''}`}>{diff > 0 ? `Falta distribuir ${brl(diff)}` : diff < 0 ? `Passou ${brl(-diff)} do valor da compra` : `Total confere: ${brl(paid)}`}</p>}
         </div>
-        <Button variant="primary" wide disabled={!valid || !(d.price > 0)} onClick={onNext}>Continuar <Icon name="arrow" /></Button>
-        {!valid && <p className="hint">Consulte um IMEI sem restrição para continuar.</p>}
+
+        <div className="ck">
+          <div><span className={`dot${d.check ? ' y' : ''}`}>{d.check && <Icon name="check" />}</span>IMEI consultado</div>
+          <div><span className={`dot${imeiOk ? ' y' : ''}`}>{imeiOk && <Icon name="check" />}</span>Sem restrição de roubo, furto ou extravio</div>
+        </div>
+        <Button variant="primary" wide disabled={!imeiOk || !deviceOk || !(d.price > 0) || !payOk || !otherOk} onClick={onNext}>Continuar <Icon name="arrow" /></Button>
+        {!imeiOk ? <p className="hint">Consulte um IMEI sem restrição para continuar.</p> : !deviceOk ? <p className="hint">Informe marca, modelo e capacidade.</p> : !payOk ? <p className="hint">A soma das formas de pagamento precisa bater com o valor.</p> : null}
       </Card>
     </div>
   );
@@ -190,23 +236,53 @@ function StepSeller({ d, set, onBack, onNext }: { d: Draft; set: (p: Partial<Dra
   const toast = useToast();
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [known, setKnown] = useState<number | null>(null);
+  const [cepBusy, setCepBusy] = useState(false);
+  const lastCep = useRef('');
   const s = d.seller;
   const upd = (k: keyof Draft['seller'], v: string) => set({ seller: { ...s, [k]: v } });
 
+  // CPF completo: busca na base da loja (todos os dados) ou no provedor de CPF, se a plataforma tiver (nome).
   useEffect(() => {
     const cpf = digits(s.cpf);
     if (!isValidCpf(cpf)) { setKnown(null); return; }
     const ctrl = new AbortController();
-    api<{ name: string; rg: string | null; phone: string; email: string | null; cep: string | null; address: string; city: string; previousPurchases: number }>(`/api/sellers/by-cpf/${cpf}`, { signal: ctrl.signal })
+    type R = { source: 'store'; name: string; rg: string | null; phone: string; email: string | null; cep: string | null; address: string; city: string; previousPurchases: number } | { source: 'provider'; name: string };
+    api<R>(`/api/sellers/by-cpf/${cpf}`, { signal: ctrl.signal })
       .then((r) => {
-        setKnown(r.previousPurchases);
-        set({ seller: { cpf: s.cpf, name: r.name, rg: r.rg ?? '', phone: r.phone, email: r.email ?? '', cep: r.cep ?? '', address: r.address, city: r.city } });
-        toast('Vendedor encontrado: dados preenchidos');
+        if (r.source === 'store') {
+          setKnown(r.previousPurchases);
+          set({ seller: { cpf: s.cpf, name: r.name, rg: r.rg ?? '', phone: r.phone, email: r.email ?? '', cep: r.cep ?? '', address: r.address, city: r.city } });
+          toast('Vendedor encontrado: dados preenchidos');
+        } else {
+          setKnown(null);
+          set({ seller: { ...s, name: s.name || r.name } });
+          toast('Nome preenchido pela consulta de CPF');
+        }
       })
       .catch(() => setKnown(null));
     return () => ctrl.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [s.cpf]);
+
+  // CEP completo: preenche rua, bairro e cidade.
+  useEffect(() => {
+    const cep = digits(s.cep);
+    if (cep.length !== 8 || cep === lastCep.current) return;
+    lastCep.current = cep;
+    setCepBusy(true);
+    api<{ street: string; district: string; cityUf: string }>(`/api/sellers/cep/${cep}`)
+      .then((r) => {
+        const keep = !!d.seller.address.trim();
+        const head = r.street ? `${r.street}, ` : '';
+        set({ seller: { ...d.seller, address: keep ? d.seller.address : `${head}${r.district ? ` - ${r.district}` : ''}`, city: r.cityUf } });
+        toast('Endereço preenchido pelo CEP. Digite o número.');
+        // Cursor logo depois da rua, onde entra o número.
+        if (!keep) requestAnimationFrame(() => { const el = document.querySelector<HTMLInputElement>('[data-addr]'); el?.focus(); el?.setSelectionRange(head.length, head.length); });
+      })
+      .catch(() => toast('CEP não encontrado', true))
+      .finally(() => setCepBusy(false));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [s.cep]);
 
   const validate = () => {
     const e: Record<string, string> = {};
@@ -214,7 +290,8 @@ function StepSeller({ d, set, onBack, onNext }: { d: Draft; set: (p: Partial<Dra
     if (s.name.trim().split(/\s+/).length < 2) e.name = 'Informe o nome completo';
     if (digits(s.phone).length < 10) e.phone = 'Informe um celular válido';
     if (s.email && !/^\S+@\S+\.\S+$/.test(s.email)) e.email = 'E-mail inválido';
-    if (s.address.trim().length < 5) e.address = 'Informe o endereço';
+    if (s.address.replace(/[,\s]+$/, '').trim().length < 5) e.address = 'Informe o endereço';
+    else if (/,\s*-\s/.test(s.address) || /,\s*$/.test(s.address)) e.address = 'Falta o número';
     if (s.city.trim().length < 2) e.city = 'Informe a cidade';
     setErrors(e);
     return !Object.keys(e).length;
@@ -224,28 +301,26 @@ function StepSeller({ d, set, onBack, onNext }: { d: Draft; set: (p: Partial<Dra
     <div className="grid gm">
       <Card title="Dados do vendedor">
         <div className="fgrid">
-          <TextField label="CPF" inputMode="numeric" placeholder="000.000.000-00" value={s.cpf} error={errors.cpf} onChange={(e) => upd('cpf', maskCpf(e.target.value))} />
+          <TextField label="CPF" inputMode="numeric" placeholder="000.000.000-00" value={s.cpf} error={errors.cpf} hint="Vendedor que já vendeu para a loja tem os dados preenchidos." onChange={(e) => upd('cpf', maskCpf(e.target.value))} />
           <TextField label="Nome completo" autoComplete="name" value={s.name} error={errors.name} onChange={(e) => upd('name', e.target.value)} />
           <TextField label="RG" value={s.rg} onChange={(e) => upd('rg', e.target.value.slice(0, 20))} />
           <TextField label="Celular (WhatsApp)" inputMode="tel" value={s.phone} error={errors.phone} onChange={(e) => upd('phone', maskPhone(e.target.value))} />
           <TextField label="E-mail" type="email" value={s.email} error={errors.email} onChange={(e) => upd('email', e.target.value)} />
-          <TextField label="CEP" inputMode="numeric" value={s.cep} onChange={(e) => upd('cep', maskCep(e.target.value))} />
-          <TextField label="Endereço" span value={s.address} error={errors.address} onChange={(e) => upd('address', e.target.value)} />
+          <TextField label="CEP" inputMode="numeric" value={s.cep} hint={cepBusy ? 'Buscando endereço…' : 'Preenche rua, bairro e cidade.'} onChange={(e) => upd('cep', maskCep(e.target.value))} />
+          <TextField label="Endereço" span data-addr="1" value={s.address} error={errors.address} placeholder="Rua, número e bairro" onChange={(e) => upd('address', e.target.value)} />
           <TextField label="Cidade/UF" value={s.city} error={errors.city} onChange={(e) => upd('city', e.target.value)} />
-          <SelectField label="Forma de pagamento" value={d.paymentMethod} onChange={(e) => set({ paymentMethod: e.target.value as Draft['paymentMethod'] })}>
-            {Object.entries(PAYMENT_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-          </SelectField>
         </div>
         {known !== null && <Alert tone="ok" icon="users" title="Vendedor já cadastrado na base">{known} venda(s) anterior(es). Confira se os dados continuam corretos.</Alert>}
         <p className="hint">Os dados pessoais são cifrados antes de serem gravados e só aparecem completos para a equipe da loja.</p>
       </Card>
       <Card title="Resumo" className="sticky">
         <dl className="dl">
-          <dt>Aparelho</dt><dd>{d.model} {storage(d.storageGb)}</dd>
-          <dt>Cor</dt><dd>{d.color}</dd>
+          <dt>Aparelho</dt><dd>{d.brand} {d.model} {storage(parseStorage(d.storageText))}</dd>
+          {d.color && <><dt>Cor</dt><dd>{d.color}</dd></>}
           <dt>IMEI</dt><dd className="mono">{d.check?.imei}</dd>
           <dt>Situação</dt><dd><Badge tone="ok">Regular</Badge></dd>
           <dt>Valor</dt><dd>{brl(d.price)}</dd>
+          <dt>Pagamento</dt><dd>{paymentsText(effectivePayments(d))}</dd>
         </dl>
         <div className="sep" />
         <div className="row">
@@ -273,10 +348,10 @@ function StepContract({ d, set, onBack, onCreated }: { d: Draft; set: (p: Partia
       api<CreateResult>('/api/purchases', {
         body: {
           imeiCheckId: d.check!.id,
-          device: { model: d.model, storageGb: d.storageGb, color: d.color, batteryHealth: d.batteryHealth, condition: d.condition, accessories: d.accessories, notes: d.notes || undefined },
+          device: { brand: d.brand.trim(), model: d.model.trim(), storageGb: parseStorage(d.storageText), color: d.color.trim(), batteryHealth: d.batteryHealth, condition: d.condition, accessories: d.accessories, notes: d.notes || undefined },
           price: d.price,
-          paymentMethod: d.paymentMethod,
-          seller: { ...d.seller, cpf: digits(d.seller.cpf), rg: d.seller.rg || undefined, cep: d.seller.cep || undefined },
+          payments: effectivePayments(d).map((p) => ({ method: p.method, amount: p.amount, ...(p.method === 'OTHER' ? { label: (p.label ?? '').trim() } : {}) })),
+          seller: { ...d.seller, address: d.seller.address.replace(/[,\s]+$/, ''), cpf: digits(d.seller.cpf), rg: d.seller.rg || undefined, cep: d.seller.cep || undefined },
           templateId,
           customText: d.customText ?? undefined,
         },
@@ -293,7 +368,7 @@ function StepContract({ d, set, onBack, onCreated }: { d: Draft; set: (p: Partia
   return (
     <div className="grid gm">
       <Card title="Contrato preenchido automaticamente" action={<Button size="sm" icon="edit" onClick={() => { if (!editing && d.customText == null) set({ customText: text }); setEditing(!editing); }}>{editing ? 'Ver documento' : 'Editar este contrato'}</Button>}>
-        {tpl.isLoading ? <Spinner /> : editing ? (
+        {!list.data || (templateId && !tpl.data && d.customText == null) ? <Spinner /> : editing ? (
           <>
             <TextArea rows={26} value={text} onChange={(e) => set({ customText: e.target.value })} aria-label="Texto do contrato" />
             <p className="hint">A edição vale só para este contrato. Para mudar todos, use Modelos de contrato.</p>
@@ -305,7 +380,7 @@ function StepContract({ d, set, onBack, onCreated }: { d: Draft; set: (p: Partia
           {list.data?.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
         </SelectField>
         <dl className="dl">
-          <dt>Vendedor</dt><dd>{d.seller.name}</dd><dt>CPF</dt><dd>{d.seller.cpf}</dd><dt>Aparelho</dt><dd>{d.model}</dd><dt>Valor</dt><dd>{brl(d.price)}</dd>
+          <dt>Vendedor</dt><dd>{d.seller.name}</dd><dt>CPF</dt><dd>{d.seller.cpf}</dd><dt>Aparelho</dt><dd>{d.brand} {d.model}</dd><dt>Valor</dt><dd>{brl(d.price)}</dd>
         </dl>
         {d.customText != null && <p className="hint">Texto editado manualmente (fica registrado na auditoria).</p>}
         <div className="sep" />

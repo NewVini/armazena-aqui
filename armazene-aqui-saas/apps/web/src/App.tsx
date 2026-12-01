@@ -22,6 +22,8 @@ const Users = lazy(() => import('./pages/admin/Users'));
 const Tenants = lazy(() => import('./pages/admin/Tenants'));
 const Security = lazy(() => import('./pages/admin/Security'));
 const SitePage = lazy(() => import('./pages/admin/Site'));
+const Integrations = lazy(() => import('./pages/admin/Integrations'));
+const Billing = lazy(() => import('./pages/admin/Billing'));
 const Landing = lazy(() => import('./pages/public/Landing'));
 const Sign = lazy(() => import('./pages/public/Sign'));
 
@@ -72,6 +74,8 @@ export function App() {
           <Route path="plataforma/lojas" element={<Tenants />} />
           <Route path="plataforma/seguranca" element={<Security />} />
           <Route path="plataforma/site" element={<SitePage />} />
+          <Route path="plataforma/integracoes" element={<Integrations />} />
+          <Route path="config/assinatura" element={<Billing />} />
           <Route path="*" element={<p className="empty">Página não encontrada.</p>} />
         </Route>
       </Routes>

@@ -7,7 +7,8 @@ import { vault } from '../lib/vault.js';
 import { env } from '../config/env.js';
 import { randomToken, sha256Hex } from '../lib/crypto.js';
 
-export const PAYMENT_LABEL = { PIX: 'Pix', TRANSFER: 'Transferência', CASH: 'Dinheiro' } as const;
+export { PAYMENT_LABEL, paymentsText, linkedAccount, type PaymentKey, type PaymentLine } from '../lib/payments.js';
+import { paymentsText, linkedAccount } from '../lib/payments.js';
 export const IMEI_LABEL = { REGULAR: 'sem restrição', BLOCKED: 'com restrição', INVALID: 'inválido', UNAVAILABLE: 'não consultado' } as const;
 
 export interface SellerPlain {
@@ -40,7 +41,7 @@ export const accessoriesText = (a: Acc) =>
 
 export function buildContext(
   tenant: Pick<Tenant, 'legalName' | 'cnpj' | 'address' | 'city'>,
-  p: Pick<Purchase, 'model' | 'storageGb' | 'color' | 'imei' | 'batteryHealth' | 'condition' | 'accessories' | 'price' | 'paymentMethod'>,
+  p: Pick<Purchase, 'brand' | 'model' | 'storageGb' | 'color' | 'imei' | 'batteryHealth' | 'condition' | 'accessories' | 'price' | 'paymentMethod' | 'payments'>,
   seller: SellerPlain,
   imei: { status: keyof typeof IMEI_LABEL; protocol: string | null },
   number: string,
@@ -59,7 +60,9 @@ export function buildContext(
     vendedor_endereco: [seller.address, seller.city].filter(Boolean).join(', '),
     vendedor_telefone: seller.phone,
     vendedor_email: seller.email ?? '',
+    aparelho_marca: p.brand,
     aparelho_modelo: p.model,
+    conta_vinculada: linkedAccount(p.brand),
     aparelho_capacidade: storageLabel(p.storageGb),
     aparelho_cor: p.color,
     aparelho_imei: p.imei,
@@ -67,7 +70,7 @@ export function buildContext(
     aparelho_condicao: CONDITIONS[p.condition as Condition].label,
     aparelho_acessorios: accessoriesText(p.accessories as Acc),
     valor: brl(Number(p.price)),
-    forma_pagamento: PAYMENT_LABEL[p.paymentMethod],
+    forma_pagamento: paymentsText(p),
     status_imei: IMEI_LABEL[imei.status],
     protocolo_consulta: imei.protocol ?? '—',
   };

@@ -3,11 +3,13 @@ import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import argon2 from 'argon2';
 import { withSystem } from '../lib/db.js';
+import { env } from '../config/env.js';
 import { conflict } from '../lib/errors.js';
 import { requireRole } from '../plugins/auth.js';
 import { audit } from '../lib/audit.js';
 import { invalidate } from '../lib/redis.js';
 import { getSite, planPrice, saveSite, siteSchema } from '../lib/site.js';
+import { getSecret, integrationsSchema, integrationsView, saveIntegrations, SECRET_KEYS } from '../lib/platform.js';
 import { createTenantWithOwner } from '../services/tenant.service.js';
 import { ARGON } from './auth.routes.js';
 import { tempPassword } from './users.routes.js';
@@ -31,6 +33,36 @@ const routes: FastifyPluginAsyncZod = async (app) => {
     await saveSite(req.body);
     await withSystem((tx) => audit(tx, { tenantId: null, actorType: 'USER', actorId: req.user.sub, action: 'platform.site_updated', entity: 'platform', entityId: 'site', ip: req.ip, meta: { showPricing: req.body.showPricing, signupEnabled: req.body.signupEnabled } }));
     return { ok: true };
+  });
+
+  /* ---------- Integrações (IMEI, CPF, Mercado Pago) ---------- */
+  app.get('/integrations', async () => {
+    const v = await integrationsView();
+    return { ...v, webhookUrl: `${env.PUBLIC_APP_URL}/api/public/billing/mercadopago` };
+  });
+
+  app.put(
+    '/integrations',
+    { schema: { body: z.object({ config: integrationsSchema, secrets: z.object(Object.fromEntries(SECRET_KEYS.map((k) => [k, z.string().trim().max(500).optional()]))).partial() }) } },
+    async (req) => {
+      await saveIntegrations(req.body.config, req.body.secrets as Partial<Record<(typeof SECRET_KEYS)[number], string>>);
+      await withSystem((tx) => audit(tx, { tenantId: null, actorType: 'USER', actorId: req.user.sub, action: 'platform.integrations_updated', entity: 'platform', entityId: 'integrations', ip: req.ip, meta: { imei: req.body.config.imei.mode, cpf: req.body.config.cpf.enabled, mercadoPago: req.body.config.mercadoPago.enabled, secretsChanged: Object.keys(req.body.secrets).filter((k) => (req.body.secrets as Record<string, unknown>)[k] !== undefined) } }));
+      return integrationsView();
+    },
+  );
+
+  /** Confere o token do Mercado Pago consultando a conta dona dele. */
+  app.post('/integrations/test-mercadopago', async () => {
+    const token = await getSecret('mpAccessToken');
+    if (!token) return { ok: false, message: 'Token não definido' };
+    try {
+      const r = await fetch('https://api.mercadopago.com/users/me', { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(8_000) });
+      if (!r.ok) return { ok: false, message: r.status === 401 ? 'Token recusado pelo Mercado Pago' : `Mercado Pago respondeu ${r.status}` };
+      const j = (await r.json()) as { nickname?: string; email?: string; site_id?: string };
+      return { ok: true, message: `Conectado à conta ${j.nickname ?? j.email ?? ''}`.trim(), test: token.startsWith('TEST-') };
+    } catch {
+      return { ok: false, message: 'Sem resposta do Mercado Pago' };
+    }
   });
 
   app.get('/tenants', async () => {

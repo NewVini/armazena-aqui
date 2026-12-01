@@ -25,10 +25,12 @@ const NAV: Array<[string, Item[]]> = [
     { to: '/precos', label: 'Tabela de preços', icon: 'tag', tenant: true, min: 'MANAGER' },
     { to: '/config/marca', label: 'Marca e aparência', icon: 'palette', tenant: true, min: 'MANAGER' },
     { to: '/config/usuarios', label: 'Usuários', icon: 'key', tenant: true, min: 'MANAGER' },
+    { to: '/config/assinatura', label: 'Assinatura', icon: 'wallet', tenant: true, min: 'OWNER' },
   ]],
   ['Plataforma', [
     { to: '/plataforma/lojas', label: 'Lojas (SaaS)', icon: 'store', min: 'PLATFORM_ADMIN' },
     { to: '/plataforma/site', label: 'Site e cadastro', icon: 'palette', min: 'PLATFORM_ADMIN' },
+    { to: '/plataforma/integracoes', label: 'Integrações', icon: 'refresh', min: 'PLATFORM_ADMIN' },
     { to: '/plataforma/seguranca', label: 'Segurança', icon: 'lock', min: 'PLATFORM_ADMIN' },
   ]],
 ];

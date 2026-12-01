@@ -65,6 +65,11 @@ enum PaymentMethod {
   PIX
   TRANSFER
   CASH
+  DEBIT_CARD
+  CREDIT_CARD
+  TRADE_IN
+  STORE_CREDIT
+  OTHER
 }
 
 enum ActorType {
@@ -85,6 +90,9 @@ model Tenant {
   status      TenantStatus       @default(TRIAL)
   trialEndsAt DateTime?
   contactPhone String?           // WhatsApp do responsável (cadastro pelo site)
+  subscriptionId     String?     // assinatura no Mercado Pago (preapproval)
+  subscriptionStatus String?     // pending | authorized | paused | cancelled
+  subscriptionAt     DateTime?
   source      String?            // "site" (autocadastro) ou "admin"
   createdAt   DateTime           @default(now())
   updatedAt   DateTime           @updatedAt
@@ -185,10 +193,14 @@ model Seller {
   @@map("sellers")
 }
 
+/// Catálogo da loja: modelos com valor base. A loja renomeia, cria (inclusive Android) e remove.
 model PriceEntry {
   tenantId  String   @map("tenant_id") @db.Uuid
   tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   model     String
+  brand     String   @default("Apple")
+  storages  Int[]    @default([]) // vazio = capacidades padrão do catálogo
+  colors    String[] @default([])
   basePrice Decimal  @db.Decimal(10, 2)
   updatedAt DateTime @updatedAt
 
@@ -221,6 +233,7 @@ model Purchase {
   tenantId      String          @map("tenant_id") @db.Uuid
   tenant        Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   code          Int
+  brand         String          @default("Apple")
   model         String
   storageGb     Int
   color         String
@@ -230,7 +243,8 @@ model Purchase {
   accessories   Json
   notes         String?
   price         Decimal         @db.Decimal(10, 2)
-  paymentMethod PaymentMethod
+  paymentMethod PaymentMethod   // forma principal (a primeira da lista)
+  payments      Json?           // [{ method, amount, label? }] quando há mais de uma forma
   status        PurchaseStatus  @default(AWAITING_SIGNATURE)
   sellerId      String          @db.Uuid
   seller        Seller          @relation(fields: [sellerId], references: [id])

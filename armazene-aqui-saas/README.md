@@ -91,9 +91,15 @@ Para a API rodar fora do Docker, preencha no `.env` as URLs comentadas no fim do
 3. **Assinatura** (`/assinar/:token`, público): o cliente revisa, aceita, tira a selfie. O servidor valida a imagem, consulta o provedor de biometria, cifra e guarda a selfie e sela as evidências (hash do texto + hash da selfie + IP + horário).
 4. **Contrato** disponível em PDF com página de evidências; trilha de auditoria completa.
 
+## Integrações (Plataforma → Integrações)
+
+- **Cobrança (Mercado Pago)**: assinatura mensal recorrente (preapproval). Cole o Access Token de produção e a chave secreta do webhook; cadastre no Mercado Pago o webhook `https://SEU_DOMINIO/api/public/billing/mercadopago` (evento Planos e assinaturas). A loja assina em Configurações → Assinatura; cada aviso é conferido na API do Mercado Pago antes de ativar a loja ou marcá-la como inadimplente.
+- **IMEI**: modo guiado pela base nacional de aparelhos impedidos (Anatel/ABR Telecom), sem custo, com o resultado registrado pelo atendente; ou provedor contratado (API); ou simulação para testes.
+- **CPF**: vendedor que já vendeu para a loja tem tudo preenchido; o CEP preenche o endereço (ViaCEP). Para buscar o nome de quem nunca vendeu, configure um provedor pago de consulta de CPF.
+
 ## Integrações a contratar
 
-- **IMEI**: `IMEI_PROVIDER=http` + URL/token do provedor com acesso à base de aparelhos impedidos. Ajuste o mapeamento em `src/providers/imei.ts`.
+- **IMEI automático**: provedor com acesso à base de aparelhos impedidos, configurado em Integrações (contrato da API em `src/providers/imei.ts`).
 - **Biometria facial / prova de vida**: `FACE_PROVIDER=http`. Para prova de vida certificada, use o SDK do provedor na tela `public/Sign.tsx` e envie o `sessionId`; o servidor confirma o resultado direto com o provedor.
 - **E-mail** (convites e redefinição de senha): hoje a senha temporária é exibida uma vez na tela; troque por envio de link.
 

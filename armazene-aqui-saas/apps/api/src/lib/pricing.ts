@@ -51,8 +51,21 @@ export type Condition = keyof typeof CONDITIONS;
 
 export const findModel = (name: string) => CATALOG.find((m) => m.name === name);
 
-export function suggestPrice(model: CatalogModel, storageGb: number, condition: Condition, battery: number, basePrice?: number): number {
-  const si = Math.max(0, model.storages.indexOf(storageGb));
+export const BRANDS = ['Apple', 'Samsung', 'Motorola', 'Xiaomi', 'Realme', 'Outra'] as const;
+export const COMMON_STORAGES = [32, 64, 128, 256, 512, 1024, 2048];
+
+/** Posição da capacidade na lista do modelo; capacidade digitada fora da lista usa a maior que não a ultrapassa. */
+export function storageIndex(storages: number[], storageGb: number) {
+  const sorted = [...storages].sort((a, b) => a - b);
+  const exact = sorted.indexOf(storageGb);
+  if (exact >= 0) return exact;
+  let i = 0;
+  sorted.forEach((s, j) => { if (s <= storageGb) i = j; });
+  return i;
+}
+
+export function suggestPrice(model: Pick<CatalogModel, 'storages' | 'basePrice'>, storageGb: number, condition: Condition, battery: number, basePrice?: number): number {
+  const si = storageIndex(model.storages, storageGb);
   let v = (basePrice ?? model.basePrice) * (STORAGE_FACTORS[si] ?? 1) * CONDITIONS[condition].factor;
   if (battery < 80) v *= 0.9;
   else if (battery >= 95) v *= 1.04;

@@ -50,3 +50,41 @@ test('Log sem dados pessoais: CPF, buscas e token de assinatura são mascarados'
   assert.equal(scrubUrl('/api/sellers?q=Maria%20Silva'), '/api/sellers?q=[filtrado]');
   assert.equal(scrubUrl('/api/health'), '/api/health');
 });
+
+test('Pagamento: uma forma mostra só o nome; várias mostram os valores', async () => {
+  const { paymentsText } = await import('../src/lib/payments.ts');
+  assert.equal(paymentsText({ paymentMethod: 'PIX' }), 'Pix');
+  assert.equal(paymentsText({ paymentMethod: 'OTHER', payments: [{ method: 'OTHER', amount: 100, label: 'Vale-compra' }] }), 'Vale-compra');
+  const t = paymentsText({ paymentMethod: 'PIX', payments: [{ method: 'PIX', amount: 1000 }, { method: 'CASH', amount: 150.5 }] });
+  assert.match(t, /^Pix \(R\$\s1\.000,00\) \+ Dinheiro \(R\$\s150,50\)$/);
+});
+
+test('Contrato: conta a desvincular depende da marca', async () => {
+  const { linkedAccount } = await import('../src/lib/payments.ts');
+  assert.match(linkedAccount('Apple'), /Apple ID.*Buscar iPhone/);
+  assert.match(linkedAccount('Samsung'), /conta Google e da fabricante \(Samsung\).*Encontre meu dispositivo/);
+  assert.doesNotMatch(linkedAccount('Outra'), /\(Outra\)/);
+});
+
+test('Capacidade digitada fora da lista usa a maior que não ultrapassa', async () => {
+  const { storageIndex } = await import('../src/lib/pricing.ts');
+  assert.equal(storageIndex([128, 256, 512], 256), 1);
+  assert.equal(storageIndex([128, 256, 512], 300), 1);
+  assert.equal(storageIndex([128, 256, 512], 64), 0);
+  assert.equal(storageIndex([], 128), 0);
+});
+
+test('Mercado Pago: assinatura do webhook confere e situação da loja', async () => {
+  const { validSignature, tenantStatusFor } = await import('../src/lib/mercadopago.ts');
+  const { createHmac } = await import('node:crypto');
+  const secret = 'segredo-teste';
+  const v1 = createHmac('sha256', secret).update('id:123abc;request-id:req-1;ts:1700000000;').digest('hex');
+  assert.ok(validSignature(secret, `ts=1700000000,v1=${v1}`, 'req-1', '123ABC'));
+  assert.ok(!validSignature(secret, `ts=1700000001,v1=${v1}`, 'req-1', '123ABC'));
+  assert.ok(!validSignature('outro', `ts=1700000000,v1=${v1}`, 'req-1', '123ABC'));
+  assert.ok(!validSignature(secret, undefined, 'req-1', '123ABC'));
+  assert.equal(tenantStatusFor('authorized', 'TRIAL'), 'ACTIVE');
+  assert.equal(tenantStatusFor('paused', 'ACTIVE'), 'PAST_DUE');
+  assert.equal(tenantStatusFor('cancelled', 'TRIAL'), null);
+  assert.equal(tenantStatusFor('pending', 'TRIAL'), null);
+});

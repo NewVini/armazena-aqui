@@ -14,6 +14,8 @@ interface Site {
   colors: { primary: string; dark: string; background: string };
   headline: string;
   subheadline: string;
+  whatsapp: string;
+  testimonials: Array<{ name: string; role: string; text: string }>;
   plans: Plan[];
 }
 
@@ -48,7 +50,7 @@ export default function SitePage() {
   const save = async () => {
     setBusy(true);
     try {
-      await api('/api/admin/site', { method: 'PUT', body: { ...f, plans: f.plans.map((p) => ({ ...p, features: p.features.map((x) => x.trim()).filter(Boolean) })) } });
+      await api('/api/admin/site', { method: 'PUT', body: { ...f, testimonials: f.testimonials.filter((t) => t.name.trim() && t.text.trim()), plans: f.plans.map((p) => ({ ...p, features: p.features.map((x) => x.trim()).filter(Boolean) })) } });
       toast('Página atualizada. Já está no ar.');
       await qc.invalidateQueries({ queryKey: ['admin-site'] });
     } catch (e) {
@@ -95,6 +97,27 @@ export default function SitePage() {
                 <div className="hint">{f.subheadline.length}/300</div>
               </div>
             </div>
+          </Card>
+
+          <Card title="Contato e depoimentos">
+            <TextField label="WhatsApp de vendas" inputMode="tel" placeholder="85999990000" value={f.whatsapp} onChange={(e) => set('whatsapp', e.target.value.replace(/\D/g, '').slice(0, 13))} hint={f.whatsapp ? 'Aparece como botão flutuante e nas dúvidas da página.' : 'Vazio, o botão de WhatsApp não aparece.'} />
+            <div className="sep" />
+            <div className="label">Depoimentos de clientes</div>
+            <p className="hint" style={{ marginTop: 0 }}>Use só depoimentos reais, com autorização do cliente. Sem depoimentos, a seção fica escondida.</p>
+            {f.testimonials.map((t, i) => (
+              <div key={i} className="plan-ed" style={{ marginTop: 10 }}>
+                <div className="fgrid">
+                  <TextField label="Nome" maxLength={60} value={t.name} onChange={(e) => set('testimonials', f.testimonials.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))} />
+                  <TextField label="Loja e cidade" maxLength={80} value={t.role} onChange={(e) => set('testimonials', f.testimonials.map((x, j) => (j === i ? { ...x, role: e.target.value } : x)))} />
+                  <div className="field span">
+                    <label className="label" htmlFor={`dep-${i}`}>Depoimento</label>
+                    <TextArea id={`dep-${i}`} rows={3} maxLength={280} value={t.text} onChange={(e) => set('testimonials', f.testimonials.map((x, j) => (j === i ? { ...x, text: e.target.value } : x)))} />
+                  </div>
+                </div>
+                <Button size="sm" variant="ghost" icon="x" onClick={() => set('testimonials', f.testimonials.filter((_, j) => j !== i))}>Remover depoimento</Button>
+              </div>
+            ))}
+            {f.testimonials.length < 6 && <Button size="sm" icon="plus" style={{ marginTop: 10 }} onClick={() => set('testimonials', [...f.testimonials, { name: '', role: '', text: '' }])}>Adicionar depoimento</Button>}
           </Card>
 
           <Card title="Planos" action={!f.showPricing && <span className="muted" style={{ fontSize: 13 }}>Ocultos na página</span>}>

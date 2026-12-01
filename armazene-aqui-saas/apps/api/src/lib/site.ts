@@ -24,6 +24,13 @@ export const siteSchema = z.object({
   colors: z.object({ primary: hex, dark: hex, background: hex }),
   headline: z.string().trim().min(10).max(120),
   subheadline: z.string().trim().min(10).max(300),
+  /** WhatsApp de vendas (DDD + número). Vazio esconde o botão. */
+  whatsapp: z.string().regex(/^\d{10,13}$/, 'WhatsApp com DDD, só números').or(z.literal('')).default(''),
+  /** Depoimentos reais de clientes (com autorização). Vazio esconde a seção. */
+  testimonials: z
+    .array(z.object({ name: z.string().trim().min(2).max(60), role: z.string().trim().max(80), text: z.string().trim().min(10).max(280) }))
+    .max(6)
+    .default([]),
   plans: z
     .array(planSchema)
     .length(3)
@@ -38,9 +45,11 @@ export const DEFAULT_SITE: Site = {
   trialDays: 14,
   defaultPlan: 'PRO',
   colors: { primary: '#FF7A00', dark: '#0E1726', background: '#F6F7F9' },
-  headline: 'Compre iPhone usado com contrato, IMEI e selfie',
+  headline: 'Proteja sua loja em cada celular usado que você compra',
   subheadline:
-    'Consulte o IMEI, gere o contrato de compra e colete a assinatura do vendedor com selfie, tudo pelo celular. Cada aparelho que entra na loja fica documentado.',
+    'Consulte o IMEI na base nacional, gere o contrato e colete a assinatura do vendedor com selfie em poucos minutos. Cada compra fica documentada para provar a boa-fé da sua loja.',
+  whatsapp: '',
+  testimonials: [],
   plans: [
     { id: 'ESSENCIAL', name: 'Essencial', price: 149, description: 'Para quem está começando a comprar seminovos.', highlight: false, enabled: true, features: ['Consulta de IMEI com protocolo', 'Contrato em PDF com assinatura por selfie', 'Cadastro de vendedores e aparelhos', 'Relatórios de compras'] },
     { id: 'PRO', name: 'Pro', price: 299, description: 'Para lojas que compram aparelhos todos os dias.', highlight: true, enabled: true, features: ['Tudo do Essencial', 'Sua marca e cores no contrato e na assinatura', 'Modelos de contrato personalizados', 'Exportação e indicadores completos'] },

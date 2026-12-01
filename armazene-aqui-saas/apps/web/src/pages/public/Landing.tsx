@@ -2,10 +2,13 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEven
 import { Link, useNavigate } from 'react-router-dom';
 import '@fontsource-variable/bricolage-grotesque';
 import '../../styles/landing.css';
+import '../../styles/landing-motion.css';
 import { api, ApiError } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { brl, digits, isValidCnpj, maskCnpj, maskPhone, onColor } from '../../lib/format';
 import { Icon, type IconName } from '../../components/Icon';
+import { HowItWorks } from './HowItWorks';
+import { Orbs } from './Orbs';
 
 type PlanId = 'ESSENCIAL' | 'PRO' | 'REDE';
 interface Plan { id: PlanId; name: string; price: number; description: string; features: string[]; highlight: boolean }
@@ -46,11 +49,6 @@ const PAINS: Array<[IconName, string, string]> = [
   ['alert', 'Aparelho apreendido', 'Se o celular tinha registro de roubo, a polícia leva o aparelho e o dinheiro que você pagou não volta.'],
   ['doc', 'Processo por receptação', 'Comprar aparelho de origem ilícita, mesmo sem saber, pode virar processo pelo art. 180 do Código Penal. Sem documentos, fica difícil mostrar que a loja agiu de boa-fé.'],
   ['users', 'Vendedor que some', 'Sem contrato assinado, é a palavra dele contra a sua. Foto do RG no WhatsApp e recibo de papel não provam quem vendeu.'],
-];
-const STEPS: Array<[IconName, string, string]> = [
-  ['shield', 'Consulte o IMEI', 'Na base nacional de aparelhos impedidos. Se houver registro de roubo, furto ou perda, a compra é bloqueada e a consulta fica guardada com protocolo.'],
-  ['doc', 'Gere o contrato', 'Dados do vendedor e do aparelho entram sozinhos no contrato, com a sua marca. iPhone ou Android.'],
-  ['face', 'O vendedor assina com selfie', 'Pelo celular dele, sem instalar nada. Você fica com o PDF e as provas: selfie, IP, horário e aparelho usado.'],
 ];
 const COMPARE: Array<[string, string]> = [
   ['Foto do RG mandada no WhatsApp', 'Dados do vendedor cifrados e guardados com a compra'],
@@ -119,6 +117,20 @@ export default function Landing({ focusSignup = false }: { focusSignup?: boolean
     if (focusSignup) formRef.current?.scrollIntoView({ block: 'start' });
   }, [focusSignup]);
 
+  // Movimento: seções entram suavemente ao rolar (só com JavaScript e sem "reduzir movimento").
+  const rootRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!root || typeof IntersectionObserver === 'undefined' || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    root.classList.add('lp-motion');
+    const io = new IntersectionObserver(
+      (entries) => entries.forEach((e) => { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } }),
+      { threshold: 0.12, rootMargin: '0px 0px -6% 0px' },
+    );
+    root.querySelectorAll('.lp-sec, .lp-final').forEach((el) => io.observe(el));
+    return () => io.disconnect();
+  }, []);
+
   // Barra fixa de cadastro no celular: aparece quando o formulário sai da tela.
   useEffect(() => {
     const el = formRef.current;
@@ -158,7 +170,7 @@ export default function Landing({ focusSignup = false }: { focusSignup?: boolean
   const canSignup = site.signupEnabled && !user;
 
   return (
-    <div className="lp" style={vars}>
+    <div className="lp" style={vars} ref={rootRef}>
       <header className="lp-nav">
         <div className="lp-in lp-nav-in">
           <Link to="/" className="lp-logo" aria-label="Contrato Salvo, início"><span className="lp-mark">CS</span>Contrato Salvo</Link>
@@ -176,6 +188,7 @@ export default function Landing({ focusSignup = false }: { focusSignup?: boolean
       </header>
 
       <section className="lp-hero">
+        <Orbs set="hero" />
         <div className="lp-in lp-hero-in">
           <div className="lp-hero-copy">
             <span className="lp-eyebrow">Para lojas que compram celular usado</span>
@@ -209,6 +222,7 @@ export default function Landing({ focusSignup = false }: { focusSignup?: boolean
       </section>
 
       <section className="lp-sec" id="riscos">
+        <Orbs set="risks" />
         <div className="lp-in">
           <span className="lp-kicker">O risco de toda compra</span>
           <h2>Sem documentação, o prejuízo é da loja</h2>
@@ -221,26 +235,10 @@ export default function Landing({ focusSignup = false }: { focusSignup?: boolean
         </div>
       </section>
 
-      <section className="lp-sec lp-alt" id="como-funciona">
-        <div className="lp-in lp-how">
-          <div>
-            <span className="lp-kicker">Como funciona</span>
-            <h2>Três passos no balcão, em poucos minutos</h2>
-            <ol className="lp-steps">
-              {STEPS.map(([icon, t, d], i) => (
-                <li key={t}>
-                  <span className="lp-step-n" aria-hidden="true">{i + 1}</span>
-                  <div><h3><Icon name={icon} />{t}</h3><p>{d}</p></div>
-                </li>
-              ))}
-            </ol>
-            {canSignup && <button className="lp-btn primary big" style={{ marginTop: 28 }} onClick={() => goSignup()}>{cta}<Icon name="arrow" /></button>}
-          </div>
-          <PhoneMock />
-        </div>
-      </section>
+      <HowItWorks cta={cta} onCta={canSignup ? () => goSignup() : undefined} />
 
       <section className="lp-sec">
+        <Orbs set="compare" />
         <div className="lp-in">
           <span className="lp-kicker">Antes e depois</span>
           <h2>A diferença entre comprar e comprar com prova</h2>
@@ -259,6 +257,7 @@ export default function Landing({ focusSignup = false }: { focusSignup?: boolean
       <RiskCalculator price={price} trial={trial} onCta={canSignup ? () => goSignup() : undefined} cta={cta} />
 
       <section className="lp-sec">
+        <Orbs set="features" />
         <div className="lp-in">
           <span className="lp-kicker">No dia a dia da loja</span>
           <h2>Tudo o que entra na loja fica documentado</h2>
@@ -271,6 +270,7 @@ export default function Landing({ focusSignup = false }: { focusSignup?: boolean
       </section>
 
       <section className="lp-sec lp-dark" id="seguranca">
+        <Orbs set="security" />
         <div className="lp-in">
           <span className="lp-kicker">Segurança</span>
           <h2>Os dados dos seus clientes protegidos</h2>
@@ -302,6 +302,7 @@ export default function Landing({ focusSignup = false }: { focusSignup?: boolean
 
       {pricing && (
         <section className="lp-sec lp-alt" id="planos">
+          <Orbs set="pricing" />
           <div className="lp-in">
             <span className="lp-kicker">Preço</span>
             <h2>{site.plans.length === 1 ? 'Um plano com tudo incluído' : 'Escolha o plano da sua loja'}</h2>
@@ -325,6 +326,7 @@ export default function Landing({ focusSignup = false }: { focusSignup?: boolean
       )}
 
       <section className="lp-sec" id="duvidas">
+        <Orbs set="faq" />
         <div className="lp-in lp-faq">
           <div>
             <span className="lp-kicker">Dúvidas</span>
@@ -345,6 +347,7 @@ export default function Landing({ focusSignup = false }: { focusSignup?: boolean
 
       {canSignup && (
         <section className="lp-final">
+          <Orbs set="final" tone="on-p" />
           <div className="lp-in lp-final-in">
             <div>
               <h2>Sua próxima compra já pode sair documentada</h2>
@@ -383,6 +386,7 @@ function RiskCalculator({ price, trial, onCta, cta }: { price: number | null; tr
   const perDevice = price != null && qty > 0 ? price / qty : null;
   return (
     <section className="lp-sec lp-calc-sec">
+      <Orbs set="calc" />
       <div className="lp-in lp-calc">
         <div>
           <span className="lp-kicker">Faça a conta</span>
@@ -541,27 +545,6 @@ function SignupCard({ site, loaded, plan, setPlan }: { site: Site; loaded: boole
       </div>
       <p className="lp-legal">{trial ? 'Sem cartão de crédito. ' : ''}Ao criar a conta você concorda com o uso dos seus dados para operar a plataforma, conforme a LGPD.</p>
     </form>
-  );
-}
-
-/** Tela de assinatura que o vendedor vê no celular (ilustração em HTML/CSS). */
-function PhoneMock() {
-  return (
-    <div className="lp-phone-wrap" aria-hidden="true">
-      <div className="lp-phone">
-        <div className="lp-screen">
-          <div className="lp-ph-top"><span className="lp-mark sm">CS</span><b>iPoint Seminovos</b></div>
-          <p className="lp-ph-label">Contrato de compra</p>
-          <p className="lp-ph-num">CS-2026-00041</p>
-          <div className="lp-ph-doc"><i /><i /><i className="s" /><i /><i className="s" /></div>
-          <dl className="lp-ph-dl"><dt>Aparelho</dt><dd>iPhone 13 · 128 GB</dd><dt>Valor</dt><dd>R$ 2.150,00</dd></dl>
-          <div className="lp-ph-face"><span /></div>
-          <div className="lp-ph-btn">Assinar com selfie</div>
-        </div>
-      </div>
-      <span className="lp-chip c1"><Icon name="shield" />IMEI sem restrição</span>
-      <span className="lp-chip c2"><Icon name="face" />Selfie conferida</span>
-    </div>
   );
 }
 

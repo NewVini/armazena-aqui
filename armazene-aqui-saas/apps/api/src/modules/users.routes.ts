@@ -22,11 +22,11 @@ const routes: FastifyPluginAsyncZod = async (app) => {
     const tid = tenantOf(req);
     return withTenant(tid, async (tx) => {
       const [users, counts] = await Promise.all([
-        tx.user.findMany({ where: { tenantId: tid }, orderBy: { name: 'asc' }, select: { id: true, name: true, email: true, role: true, active: true, lastLoginAt: true, createdAt: true } }),
+        tx.user.findMany({ where: { tenantId: tid }, orderBy: { name: 'asc' }, select: { id: true, name: true, email: true, role: true, active: true, lastLoginAt: true, createdAt: true, totpEnabledAt: true } }),
         tx.purchase.groupBy({ by: ['userId'], where: { tenantId: tid }, _count: { _all: true } }),
       ]);
       const cm = new Map(counts.map((c) => [c.userId, c._count._all]));
-      return users.map((u) => ({ ...u, purchases: cm.get(u.id) ?? 0 }));
+      return users.map(({ totpEnabledAt, ...u }) => ({ ...u, mfa: !!totpEnabledAt, purchases: cm.get(u.id) ?? 0 }));
     });
   });
 
@@ -77,6 +77,21 @@ const routes: FastifyPluginAsyncZod = async (app) => {
       return updated;
     },
   );
+
+  /** Celular perdido sem códigos de recuperação: o gestor desliga o 2FA da pessoa, que entra só com a senha e ativa de novo. */
+  app.post('/:id/reset-2fa', { schema: { params: z.object({ id: z.string().uuid() }) } }, async (req) => {
+    const tid = tenantOf(req);
+    if (req.params.id === req.user.sub) throw forbidden('Use os seus códigos de recuperação ou peça a outro gestor.');
+    await withTenant(tid, async (tx) => {
+      const u = await tx.user.findFirst({ where: { id: req.params.id, tenantId: tid }, select: { id: true, role: true } });
+      if (!u) throw notFound();
+      if (rankOf(u.role) > rankOf(req.user.role)) throw forbidden();
+      await tx.user.update({ where: { id: u.id }, data: { totpSecret: null, totpEnabledAt: null, recoveryCodes: [] } });
+      await audit(tx, { tenantId: tid, actorType: 'USER', actorId: req.user.sub, action: 'auth.mfa_reset', entity: 'user', entityId: u.id, ip: req.ip });
+    });
+    await withSystem((tx) => tx.refreshToken.updateMany({ where: { userId: req.params.id, revokedAt: null }, data: { revokedAt: new Date() } }));
+    return { ok: true };
+  });
 };
 
 export default routes;

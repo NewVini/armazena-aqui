@@ -5,6 +5,8 @@
  *   Local:   ADMIN_EMAIL=… ADMIN_PASS=… OWNER_EMAIL=… OWNER_PASS=… ATT_EMAIL=… ATT_PASS=… node scripts/security-tests.mjs
  *   VPS:     BASE=https://contratosalvo.com SEC_SSH=root@IP (mesmas variáveis de login) node scripts/security-tests.mjs
  *
+ * ADMIN_TOTP  chave do app autenticador do admin (base32): o painel da plataforma exige 2FA.
+ *
  * BASE        endereço do app (padrão http://localhost:8090)
  * SEC_SSH     host para rodar `docker exec` remoto (banco, Redis, storage e logs ficam acessíveis só por dentro)
  * SEC_STATE   estado entre execuções (loja de teste de isolamento). Padrão .local/security-state.json
@@ -35,7 +37,7 @@ const need = (k) => {
   return process.env[k];
 };
 const C = {
-  admin: { email: need('ADMIN_EMAIL'), password: need('ADMIN_PASS') },
+  admin: { email: need('ADMIN_EMAIL'), password: need('ADMIN_PASS'), totp: process.env.ADMIN_TOTP },
   owner: { email: need('OWNER_EMAIL'), password: need('OWNER_PASS') },
   att: { email: need('ATT_EMAIL'), password: need('ATT_PASS') },
 };
@@ -64,8 +66,50 @@ async function http(method, path, { body, headers = {}, token, cookie, raw, form
   return { status: res.status, headers: res.headers, text, json, setCookie: res.headers.getSetCookie?.() ?? [] };
 }
 
+/* TOTP (RFC 6238) para entrar em contas com 2FA, como faria o app autenticador. */
+const B32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+function b32(sec) {
+  let bits = 0, v = 0;
+  const out = [];
+  for (const ch of sec.toUpperCase().replace(/[^A-Z2-7]/g, '')) {
+    v = (v << 5) | B32.indexOf(ch);
+    bits += 5;
+    if (bits >= 8) { out.push((v >>> (bits - 8)) & 255); bits -= 8; }
+  }
+  return Buffer.from(out);
+}
+const stepNow = () => Math.floor(Date.now() / 30000);
+function totpAt(secret, step) {
+  const msg = Buffer.alloc(8);
+  msg.writeBigUInt64BE(BigInt(step));
+  const h = createHmac('sha1', b32(secret)).update(msg).digest();
+  const o = h[h.length - 1] & 15;
+  return String((((h[o] & 127) << 24) | (h[o + 1] << 16) | (h[o + 2] << 8) | h[o + 3]) % 1e6).padStart(6, '0');
+}
+/** Código ainda não usado: a API aceita o passo anterior, o atual e o próximo, e cada um só uma vez. */
+const lastStep = new Map();
+async function freshCode(secret) {
+  for (;;) {
+    // Longe da virada da janela de 30 s: diferença de relógio entre esta máquina e o servidor não muda o passo.
+    const into = (Date.now() / 1000) % 30;
+    if (into < 2 || into > 28) {
+      await sleep(500);
+      continue;
+    }
+    const now = stepNow();
+    const used = lastStep.get(secret) ?? -Infinity;
+    const step = [now - 1, now, now + 1].find((x) => x > used);
+    if (step !== undefined) {
+      lastStep.set(secret, step);
+      return totpAt(secret, step);
+    }
+    await sleep(1000);
+  }
+}
+
 async function login(cred, headers) {
-  const r = await http('POST', '/api/auth/login', { body: { email: cred.email, password: cred.password }, headers });
+  let r = await http('POST', '/api/auth/login', { body: { email: cred.email, password: cred.password }, headers });
+  if (r.json?.ticket && cred.totp) r = await http('POST', '/api/auth/login/2fa', { body: { ticket: r.json.ticket, code: await freshCode(cred.totp) }, headers });
   const sc = r.setCookie.find((s) => s.startsWith('aq_rt='));
   return { ...r, token: r.json?.accessToken ?? null, cookie: sc ? sc.split(';')[0] : null, rawCookie: sc ?? '', user: r.json?.user ?? null };
 }
@@ -274,6 +318,122 @@ await test('Login e sessão', 'Erros de uma conta não travam colegas na mesma r
   const r = await login(C.att);
   ok(r.status === 200, `logo depois dos ataques acima, ${C.att.email} entrou normalmente (200)`, `login legítimo recebeu ${r.status}`);
 });
+/* ======== Verificação em duas etapas (2FA) ======== */
+
+const attEmail = C.att.email.toLowerCase();
+const attSql = `email = '${attEmail.replace(/'/g, "''")}'`;
+const clear2fa = () => scalar(`UPDATE users SET "totpSecret" = NULL, "totpEnabledAt" = NULL, "recoveryCodes" = '{}' WHERE ${attSql}`);
+const clearAcct = () => {
+  redisDel([`sec:fail:acct:${sha256(attEmail).slice(0, 32)}`]);
+  resetMine();
+};
+const mfa = { secret: null, codes: [] };
+clear2fa();
+clearAcct();
+const password2 = async () => (await http('POST', '/api/auth/login', { body: { email: C.att.email, password: C.att.password } })).json?.ticket;
+const second = (ticket, code) => http('POST', '/api/auth/login/2fa', { body: { ticket, code } });
+
+await test('Duas etapas', 'Senha certa sem o código do celular não abre sessão', '2FA por app autenticador (TOTP, RFC 6238): a senha sozinha não basta', async () => {
+  const s = await login(C.att);
+  const setup = await http('POST', '/api/auth/2fa/setup', { token: s.token });
+  ok(setup.status === 200 && /^[A-Z2-7]{32}$/.test(setup.json?.secret ?? '') && setup.json?.uri?.startsWith('otpauth://totp/'), `ativação gera chave de 160 bits e QR code (${setup.status})`);
+  mfa.secret = setup.json?.secret;
+  const bad = await http('POST', '/api/auth/2fa/enable', { token: s.token, body: { code: '000000' } });
+  ok(bad.status === 400, `ativar com código errado é recusado (${bad.status})`);
+  const en = await http('POST', '/api/auth/2fa/enable', { token: s.token, body: { code: await freshCode(mfa.secret) } });
+  mfa.codes = en.json?.recoveryCodes ?? [];
+  ok(en.status === 200 && mfa.codes.length === 10, `ativado com o código do app; 10 códigos de recuperação entregues uma vez (${en.status})`);
+  const old = await refresh(s.cookie);
+  ok(old.status === 401, `sessão aberta só com senha antes da ativação é encerrada (${old.status})`);
+  const p = await http('POST', '/api/auth/login', { body: { email: C.att.email, password: C.att.password } });
+  ok(p.status === 200 && p.json?.mfaRequired === true && !!p.json?.ticket, 'login com a senha certa devolve só um pedido de código');
+  ok(!p.json?.accessToken && !p.setCookie.some((c) => c.startsWith('aq_rt=')), 'nenhum token nem cookie de sessão antes do código', 'senha sozinha abriu sessão');
+});
+
+await test('Duas etapas', 'Chutar o código de 6 dígitos não funciona', 'máximo de 5 códigos por senha digitada; erros contam para a trava da conta', async () => {
+  if (!mfa.secret) return SKIP;
+  const t = await password2();
+  const codes = [];
+  for (let i = 0; i < 5; i++) codes.push((await second(t, String(100000 + i))).status);
+  ok(codes.every((c) => c === 401), `5 códigos errados recusados (${statuses(codes)})`);
+  const after = await second(t, await freshCode(mfa.secret));
+  ok(after.status === 401, `depois de 5 erros nem o código certo vale: precisa digitar a senha de novo (${after.status})`);
+  const fake = await second('x'.repeat(43), '123456');
+  ok(fake.status === 401, `verificação inventada é recusada (${fake.status})`);
+  ok(Number(scalar(`SELECT count(*) FROM audit_logs WHERE action = 'auth.mfa_failed' AND "createdAt" > now() - interval '5 minutes'`)) >= 5, 'cada erro fica na trilha de auditoria (painel de segurança)');
+  clearAcct();
+});
+
+await test('Duas etapas', 'Código já usado não serve de novo', 'cada código vale uma vez (anti-replay) e a verificação expira em 5 min', async () => {
+  if (!mfa.secret) return SKIP;
+  const code = await freshCode(mfa.secret);
+  const a = await second(await password2(), code);
+  ok(a.status === 200 && !!a.json?.accessToken && a.json?.user?.mfa === true, `código certo abre a sessão marcada com 2FA (${a.status})`);
+  const b = await second(await password2(), code);
+  ok(b.status === 401, `o mesmo código numa segunda tentativa é recusado (${b.status})`, `código reaproveitado entrou (${b.status})`);
+  const t = await password2();
+  const used = await second(t, await freshCode(mfa.secret));
+  const again = await second(t, '123456');
+  ok(used.status === 200 && again.status === 401, `cada pedido de código abre uma sessão só (${used.status}, ${again.status})`);
+  clearAcct();
+});
+
+await test('Duas etapas', 'Código de recuperação vale uma única vez', 'códigos guardados só como HMAC; uso apagado no banco de forma atômica', async () => {
+  if (!mfa.codes.length) return SKIP;
+  const rc = mfa.codes[0];
+  const a = await second(await password2(), rc.toLowerCase());
+  ok(a.status === 200, `código de recuperação entra (${a.status})`);
+  const b = await second(await password2(), rc);
+  ok(b.status === 401, `o mesmo código de recuperação não entra de novo (${b.status})`);
+  const st = await http('GET', '/api/auth/2fa', { token: a.json?.accessToken });
+  ok(st.json?.recoveryLeft === 9, `restam 9 códigos (${st.json?.recoveryLeft})`);
+  clearAcct();
+});
+
+await test('Criptografia', 'Chave do 2FA e códigos de recuperação não ficam em claro', 'chave TOTP com AES-256-GCM presa ao usuário; códigos de recuperação com HMAC-SHA256', async () => {
+  if (!mfa.secret) return SKIP;
+  const col = scalar(`SELECT "totpSecret" FROM users WHERE ${attSql}`);
+  ok(/^[\w-]+\.[\w-]{16}\.[\w-]{22}\.[\w-]+$/.test(col), `coluna no formato cifrado (versão.IV.tag.cifra): ${col.slice(0, 12)}…`);
+  const rc = mfa.codes[1];
+  const hits = dumpHits([mfa.secret, rc, rc.replace('-', ''), sha256(rc), sha256(rc.replace('-', ''))]);
+  ok(hits === 0, 'dump completo do banco não contém a chave nem os códigos (nem SHA-256 simples)', `${hits} ocorrência(s) no dump`);
+  ok(redisHits([mfa.secret]) === 0, 'cache não contém a chave');
+  ok(!dlogs('api').includes(mfa.secret) && !dlogs('api').includes(rc), 'logs não contêm a chave nem os códigos');
+});
+
+await test('Duas etapas', 'Painel da plataforma exige 2FA', 'admin sem 2FA não usa o painel mesmo com a senha certa (checado na API)', async () => {
+  const adminSql = `email = '${C.admin.email.toLowerCase().replace(/'/g, "''")}'`;
+  const saved = scalar(`SELECT coalesce("totpEnabledAt"::text, '') FROM users WHERE ${adminSql}`);
+  if (!saved) {
+    warn('o admin ainda não ativou o 2FA: ative em Segurança da conta');
+    return;
+  }
+  ok(admin.user?.mfa === true, 'a sessão do admin usada nesta bateria foi aberta com 2FA');
+  scalar(`UPDATE users SET "totpEnabledAt" = NULL WHERE ${adminSql}`);
+  try {
+    const s = await http('POST', '/api/auth/login', { body: { email: C.admin.email, password: C.admin.password } });
+    const r = await http('GET', '/api/admin/security/overview?days=1', { token: s.json?.accessToken });
+    ok(r.status === 403 && r.json?.code === 'MFA_REQUIRED', `admin entrando só com senha recebe 403 MFA_REQUIRED no painel (${r.status})`);
+    if (s.json?.accessToken) await http('POST', '/api/auth/logout', { cookie: (s.setCookie.find((c) => c.startsWith('aq_rt=')) ?? '').split(';')[0] });
+  } finally {
+    scalar(`UPDATE users SET "totpEnabledAt" = '${saved}' WHERE ${adminSql}`);
+  }
+  const off = await http('POST', '/api/auth/2fa/disable', { token: admin.token, body: { password: 'x', code: '000000' } });
+  ok(off.status === 403, `admin não consegue desligar o próprio 2FA (${off.status})`);
+});
+
+await test('Duas etapas', 'Desligar o 2FA exige senha e código', 'confirmação dupla; sessões antigas encerradas', async () => {
+  if (!mfa.codes.length) return SKIP;
+  const s = await second(await password2(), await freshCode(mfa.secret));
+  const noPass = await http('POST', '/api/auth/2fa/disable', { token: s.json?.accessToken, body: { password: 'senha-errada-123', code: mfa.codes[2] } });
+  ok(noPass.status === 400, `senha errada não desliga (${noPass.status})`);
+  const off = await http('POST', '/api/auth/2fa/disable', { token: s.json?.accessToken, body: { password: C.att.password, code: mfa.codes[2] } });
+  ok(off.status === 200, `senha + código desligam (${off.status})`);
+  const back = await login(C.att);
+  ok(!!back.token, 'conta volta a entrar só com a senha');
+});
+clear2fa();
+clearAcct();
 resetMine();
 
 await test('Login e sessão', 'Ataque distribuído (muitos IPs) trava a conta', `conta trava após 10 erros seguidos, de qualquer IP, por 15 min`, async () => {

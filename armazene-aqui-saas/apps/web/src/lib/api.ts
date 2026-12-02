@@ -14,6 +14,15 @@ export interface SessionUser {
   tenantId: string | null;
   mustChangePassword: boolean;
   termsVersion?: string | null;
+  /** Sessão com verificação em duas etapas ativa. */
+  mfa?: boolean;
+  /** Perfil que só usa o painel com 2FA (admin da plataforma). */
+  mfaRequired?: boolean;
+}
+/** Senha certa de conta com 2FA: falta o código do app. */
+export interface MfaChallenge {
+  mfaRequired: true;
+  ticket: string;
 }
 export interface AuthResult {
   accessToken: string;

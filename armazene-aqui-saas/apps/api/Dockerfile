@@ -17,7 +17,8 @@ RUN npm prune --omit=dev
 # --- runtime ---
 FROM node:22-alpine
 WORKDIR /app
-RUN apk add --no-cache openssl tini && addgroup -S aq && adduser -S aq -G aq
+# Pacotes do sistema sempre na última correção; npm/npx/yarn removidos (o container não instala nada em produção).
+RUN apk upgrade --no-cache && apk add --no-cache openssl tini && addgroup -S aq && adduser -S aq -G aq \n && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /opt/yarn* /usr/local/bin/yarn /usr/local/bin/yarnpkg
 ENV NODE_ENV=production
 COPY --from=prod-deps --chown=aq:aq /app/node_modules ./node_modules
 COPY --from=build --chown=aq:aq /app/dist ./dist

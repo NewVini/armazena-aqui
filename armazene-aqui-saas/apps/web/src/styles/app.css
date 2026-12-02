@@ -367,3 +367,13 @@ tr.click{cursor:pointer}tr.click:hover td{background:var(--surface-2)}
 .legal-nav .logo{text-decoration:none;color:var(--ink)}
 .lp .cookie a,.cookie a{color:var(--brand)}
 @media (max-width:600px){.cookie-a{display:grid;grid-template-columns:1fr 1fr}.cookie-a .primary{grid-column:1/-1;order:-1}}
+
+/* Verificação em duas etapas */
+.mfa-steps{margin:0 0 16px;padding-left:20px;display:grid;gap:6px;line-height:1.5}
+.mfa-qr{display:flex;gap:18px;align-items:center;flex-wrap:wrap;margin-bottom:14px}
+.mfa-qr svg{background:#fff;border-radius:12px;border:1px solid var(--line);flex:none}
+.mfa-qr>div{flex:1;min-width:200px}
+.mfa-secret{all:unset;cursor:pointer;display:inline-block;padding:8px 10px;border:1px dashed var(--line);border-radius:10px;background:var(--surface);font-size:14px;letter-spacing:.06em;word-break:break-all}
+.mfa-secret:hover,.mfa-secret:focus-visible{border-color:var(--brand)}
+.mfa-codes{list-style:none;margin:14px 0;padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.mfa-codes code{display:block;text-align:center;padding:8px;border:1px solid var(--line);border-radius:10px;background:var(--surface);font-size:15px;letter-spacing:.08em}

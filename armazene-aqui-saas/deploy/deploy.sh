@@ -90,7 +90,8 @@ chmod 600 .env
 REMOTE
 
 step "Compilando e subindo (pode levar alguns minutos no primeiro deploy)"
-ssh_ "cd '$DIR' && docker compose -f docker-compose.yml -f deploy/docker-compose.vps.yml up -d --build --remove-orphans 2>&1 | grep -vE '^#|^ *$' | tail -25 \
+# Imagens base sempre atualizadas (correções de segurança): bancos/proxy com versão principal fixa e build com --pull.
+ssh_ "cd '$DIR' && C='docker compose -f docker-compose.yml -f deploy/docker-compose.vps.yml' && \$C pull -q postgres redis caddy 2>&1 | tail -3; \$C build --pull -q 2>&1 | tail -5; \$C up -d --remove-orphans 2>&1 | grep -vE '^#|^ *$' | tail -25 \
   && (docker compose -f docker-compose.yml -f deploy/docker-compose.vps.yml exec -T caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null 2>&1 || true)"
 
 step "Aguardando a API responder pelo Caddy"

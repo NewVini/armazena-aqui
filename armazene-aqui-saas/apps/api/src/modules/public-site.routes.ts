@@ -35,7 +35,7 @@ const routes: FastifyPluginAsyncZod = async (app) => {
           phone: z.string().trim().max(20),
           email: z.string().trim().email('E-mail inválido').max(160),
           password: passwordSchema,
-          acceptTerms: z.literal(true, { errorMap: () => ({ message: 'Aceite os Termos de Uso e a Política de Privacidade' }) }),
+          acceptTerms: z.literal(true, { message: 'Aceite os Termos de Uso e a Política de Privacidade' }),
           plan: z.enum(PLAN_IDS).optional(),
           website: z.string().max(200).optional(), // campo-isca: invisível para pessoas
           elapsedMs: z.number().int().min(0).max(86_400_000).optional(),

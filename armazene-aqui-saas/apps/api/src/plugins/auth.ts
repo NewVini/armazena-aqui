@@ -3,7 +3,7 @@ import jwt from '@fastify/jwt';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { Role } from '@prisma/client';
 import { env } from '../config/env.js';
-import { forbidden, unauthorized } from '../lib/errors.js';
+import { AppError, forbidden, unauthorized } from '../lib/errors.js';
 import { cached, redis } from '../lib/redis.js';
 import { withSystem } from '../lib/db.js';
 import { sessionCutKey } from '../lib/security.js';
@@ -13,6 +13,8 @@ export interface AuthUser {
   tid: string | null;
   role: Role;
   name: string;
+  /** Sessão aberta com 2FA (conta com app autenticador ativo). */
+  mfa?: boolean;
 }
 
 declare module '@fastify/jwt' {
@@ -68,6 +70,10 @@ export default fp(async (app) => {
 export function requireRole(min: Role) {
   return async (req: FastifyRequest) => {
     if (rankOf(req.user.role) < rankOf(min)) throw forbidden();
+    // Painel da plataforma vê dados de todas as lojas: sem 2FA não entra, mesmo com a senha certa.
+    if (min === 'PLATFORM_ADMIN' && env.MFA_ADMIN_REQUIRED && !req.user.mfa) {
+      throw new AppError(403, 'MFA_REQUIRED', 'Ative a verificação em duas etapas para usar o painel da plataforma.');
+    }
   };
 }
 

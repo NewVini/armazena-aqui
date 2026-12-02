@@ -99,6 +99,7 @@ export function Layout() {
           {menu && (
             <div className="menu" role="menu" onMouseLeave={() => setMenu(false)}>
               <button role="menuitem" onClick={() => { setMenu(false); nav('/senha'); }}><Icon name="key" />Trocar senha</button>
+              <button role="menuitem" onClick={() => { setMenu(false); nav('/conta/seguranca'); }}><Icon name="shield" />Verificação em duas etapas</button>
               <button role="menuitem" onClick={() => void logout()}><Icon name="logout" />Sair</button>
             </div>
           )}

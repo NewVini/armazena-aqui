@@ -3,6 +3,7 @@ import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { useAuth } from './lib/auth';
 import { BrandingProvider } from './lib/branding';
 import { PlatformThemeProvider, usePublicSite } from './lib/theme';
+import { MfaGate } from './components/TwoFactor';
 import { TermsGate } from './components/TermsGate';
 import { Layout } from './components/Layout';
 import { Spinner } from './components/ui';
@@ -10,6 +11,7 @@ import { Spinner } from './components/ui';
 // Cada tela é carregada sob demanda (code splitting): o primeiro carregamento fica leve.
 const Login = lazy(() => import('./pages/Login'));
 const ChangePassword = lazy(() => import('./pages/ChangePassword'));
+const AccountSecurity = lazy(() => import('./pages/AccountSecurity'));
 const Dashboard = lazy(() => import('./pages/Dashboard'));
 const NewPurchase = lazy(() => import('./pages/NewPurchase'));
 const Contracts = lazy(() => import('./pages/Contracts'));
@@ -40,6 +42,8 @@ function Protected({ children }: { children: ReactNode }) {
   if (user.mustChangePassword && loc.pathname !== '/senha') return <Navigate to="/senha" replace />;
   // Termos e Política em versão nova: aceite antes de usar o painel.
   if (legalVersion && user.termsVersion !== legalVersion && !user.mustChangePassword) return <TermsGate version={legalVersion} />;
+  // Admin da plataforma: o servidor recusa o painel sem 2FA; aqui ele ativa antes de seguir.
+  if (user.mfaRequired && !user.mfa && !user.mustChangePassword) return <MfaGate />;
   return <>{children}</>;
 }
 
@@ -70,6 +74,7 @@ export function App() {
         >
           <Route index element={<Home />} />
           <Route path="senha" element={<ChangePassword />} />
+          <Route path="conta/seguranca" element={<AccountSecurity />} />
           <Route path="compras/nova" element={<NewPurchase />} />
           <Route path="contratos" element={<Contracts />} />
           <Route path="aparelhos" element={<Devices />} />

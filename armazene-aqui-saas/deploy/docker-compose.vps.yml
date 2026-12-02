@@ -8,10 +8,16 @@
 services:
   postgres:
     ports: !reset []
+    security_opt: ["no-new-privileges:true"]
+    logging: &log
+      driver: json-file
+      options: { max-size: "10m", max-file: "5" }
 
   # RustFS no lugar do MinIO (as imagens minio/minio e minio/mc saíram do Docker Hub). Mesma API S3.
   minio:
     image: rustfs/rustfs:latest
+    security_opt: ["no-new-privileges:true"]
+    logging: *log
     command: !reset []
     environment: !override
       RUSTFS_ACCESS_KEY: ${MINIO_ROOT_USER}
@@ -31,12 +37,32 @@ services:
       AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD}
       AWS_DEFAULT_REGION: us-east-1
 
+  # Isolamento: sem ganho de privilégio (setuid), sem capacidades do kernel e com limite de processos.
+  api:
+    security_opt: ["no-new-privileges:true"]
+    logging: *log
+    cap_drop: [ALL]
+    pids_limit: 512
+
+  redis:
+    security_opt: ["no-new-privileges:true"]
+    logging: *log
+
   web:
     ports: !reset []
+    security_opt: ["no-new-privileges:true"]
+    logging: *log
+    cap_drop: [ALL]
+    pids_limit: 256
 
   caddy:
     image: caddy:2-alpine
     restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    logging: *log
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    pids_limit: 256
     ports: ["80:80", "443:443", "443:443/udp"]
     environment:
       DOMAIN: ${DOMAIN:?defina DOMAIN no .env}

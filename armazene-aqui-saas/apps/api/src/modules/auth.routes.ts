@@ -7,7 +7,10 @@ import type { Role } from '@prisma/client';
 import { env, isProd } from '../config/env.js';
 import { withSystem } from '../lib/db.js';
 import { randomToken, sha256Hex } from '../lib/crypto.js';
-import { badRequest, tooMany, unauthorized } from '../lib/errors.js';
+import { badRequest, forbidden, tooMany, unauthorized } from '../lib/errors.js';
+import { redis } from '../lib/redis.js';
+import { vault } from '../lib/vault.js';
+import { newRecoveryCodes, newTotpSecret, normRecovery, otpauthUri, verifyTotp } from '../lib/totp.js';
 import { audit } from '../lib/audit.js';
 import { LEGAL_VERSION } from '../lib/legal.js';
 import { accountLockedFor, bump, clearAccountFailures, cutSessions, recordLoginFailure, SEC } from '../lib/security.js';
@@ -38,6 +41,37 @@ interface SessionUser {
   tenantId: string | null;
   mustChangePassword: boolean;
   termsVersion?: string | null;
+  totpEnabledAt?: Date | null;
+}
+
+/* ---------- Verificação em duas etapas (2FA) ---------- */
+const MFA_TICKET_SEC = 5 * 60; // tempo para digitar o código depois da senha
+const MFA_MAX_TRIES = 5; // códigos errados por senha digitada
+const ticketKey = (t: string) => `mfa:ticket:${sha256Hex(t)}`;
+const setupKey = (uid: string) => `mfa:setup:${uid}`;
+const totpAad = (u: { id: string; tenantId: string | null }) => [u.tenantId ?? 'platform', `user.totp:${u.id}`] as const;
+const rcHash = (uid: string, code: string) => vault.secretIndex(`rc:${uid}`, normRecovery(code));
+const mfaRequiredFor = (role: Role) => role === 'PLATFORM_ADMIN' && env.MFA_ADMIN_REQUIRED;
+
+type MfaUser = { id: string; tenantId: string | null; totpSecret: string | null; recoveryCodes: string[] };
+
+/** Confere o 2º fator: código do app (uma vez só por janela de 30 s) ou código de recuperação (uso único). */
+async function checkSecondFactor(user: MfaUser, raw: string): Promise<'totp' | 'recovery' | null> {
+  if (!user.totpSecret) return null;
+  const code = raw.replace(/\s/g, '');
+  if (/^\d{6}$/.test(code)) {
+    const step = verifyTotp(vault.dec(...totpAad(user), user.totpSecret), code);
+    if (step === null) return null;
+    // Mesmo código (ou outro da mesma janela) não serve duas vezes: barra quem o viu por cima do ombro.
+    const fresh = await redis.set(`mfa:used:${user.id}:${step}`, '1', 'EX', 120, 'NX');
+    return fresh ? 'totp' : null;
+  }
+  if (normRecovery(code).length !== 8) return null;
+  const h = rcHash(user.id, code);
+  if (!user.recoveryCodes.includes(h)) return null;
+  // Remove de forma atômica: duas requisições simultâneas com o mesmo código não passam as duas.
+  const n = await withSystem((tx) => tx.$executeRaw`UPDATE users SET "recoveryCodes" = array_remove("recoveryCodes", ${h}) WHERE id = ${user.id}::uuid AND ${h} = ANY("recoveryCodes")`);
+  return n === 1 ? 'recovery' : null;
 }
 
 async function issueSession(req: FastifyRequest, reply: FastifyReply, user: SessionUser, familyId: string = randomUUID()) {
@@ -62,11 +96,12 @@ async function issueSession(req: FastifyRequest, reply: FastifyReply, user: Sess
     path: '/api/auth',
     maxAge: env.REFRESH_TOKEN_TTL_DAYS * 86_400,
   });
-  const accessToken = await reply.jwtSign({ sub: user.id, tid: user.tenantId, role: user.role, name: user.name });
+  const mfa = !!user.totpEnabledAt;
+  const accessToken = await reply.jwtSign({ sub: user.id, tid: user.tenantId, role: user.role, name: user.name, mfa });
   return {
     refreshId: created.id,
     accessToken,
-    user: { id: user.id, name: user.name, email: user.email, role: user.role, tenantId: user.tenantId, mustChangePassword: user.mustChangePassword, termsVersion: user.termsVersion ?? null },
+    user: { id: user.id, name: user.name, email: user.email, role: user.role, tenantId: user.tenantId, mustChangePassword: user.mustChangePassword, termsVersion: user.termsVersion ?? null, mfa, mfaRequired: mfaRequiredFor(user.role) },
   };
 }
 
@@ -120,17 +155,146 @@ const routes: FastifyPluginAsyncZod = async (app) => {
         });
         throw unauthorized('E-mail ou senha incorretos');
       }
-      await clearAccountFailures(email);
       if (argon2.needsRehash(user.passwordHash, ARGON)) {
         const passwordHash = await argon2.hash(req.body.password, ARGON);
         await withSystem((tx) => tx.user.update({ where: { id: user.id }, data: { passwordHash } }));
       }
-      await withSystem(async (tx) => {
-        await tx.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } });
-        await audit(tx, { tenantId: user.tenantId, actorType: 'USER', actorId: user.id, action: 'auth.login', entity: 'user', entityId: user.id, ip: req.ip });
+      if (user.totpEnabledAt && user.totpSecret) {
+        // Senha certa ainda não abre sessão: pede o código do app. O contador de falhas da conta
+        // só zera depois do 2º fator (quem tem só a senha continua sujeito à trava).
+        const ticket = randomToken(32);
+        await redis.set(ticketKey(ticket), JSON.stringify({ uid: user.id, email }), 'EX', MFA_TICKET_SEC);
+        return { mfaRequired: true as const, ticket };
+      }
+      await clearAccountFailures(email);
+      return finishLogin(req, reply, user, 'password');
+    },
+  );
+
+  async function finishLogin(req: FastifyRequest, reply: FastifyReply, user: SessionUser, via: 'password' | 'totp' | 'recovery') {
+    await withSystem(async (tx) => {
+      await tx.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } });
+      await audit(tx, { tenantId: user.tenantId, actorType: 'USER', actorId: user.id, action: 'auth.login', entity: 'user', entityId: user.id, ip: req.ip, meta: { via } });
+      if (via === 'recovery') {
+        await audit(tx, { tenantId: user.tenantId, actorType: 'USER', actorId: user.id, action: 'auth.mfa_recovery_used', entity: 'user', entityId: user.id, ip: req.ip });
+      }
+    });
+    const { refreshId: _id, ...session } = await issueSession(req, reply, user);
+    return session;
+  }
+
+  /** 2ª etapa do login: código do app autenticador ou de recuperação. */
+  app.post(
+    '/login/2fa',
+    {
+      config: { rateLimit: { max: 15, timeWindow: '15 minutes' } },
+      schema: { body: z.object({ ticket: z.string().min(20).max(100), code: z.string().min(6).max(20) }) },
+    },
+    async (req, reply) => {
+      const key = ticketKey(req.body.ticket);
+      const raw = await redis.get(key);
+      if (!raw) throw unauthorized('A verificação expirou. Entre com a senha de novo.');
+      const t = JSON.parse(raw) as { uid: string; email: string };
+      const lockedFor = await accountLockedFor(t.email);
+      if (lockedFor) {
+        await redis.del(key);
+        throw tooMany(`Muitas tentativas para esta conta. Tente de novo em ${Math.ceil(lockedFor / 60)} min.`);
+      }
+      const user = await withSystem((tx) => tx.user.findUnique({ where: { id: t.uid }, include: { tenant: { select: { status: true } } } }));
+      if (!user || !user.active || user.tenant?.status === 'SUSPENDED' || !user.totpEnabledAt) {
+        await redis.del(key);
+        throw unauthorized('A verificação expirou. Entre com a senha de novo.');
+      }
+      const via = await checkSecondFactor(user, req.body.code);
+      if (!via) {
+        const tries = await redis.multi().incr(`${key}:n`).expire(`${key}:n`, MFA_TICKET_SEC).exec().then((r) => Number(r?.[0]?.[1] ?? MFA_MAX_TRIES));
+        if (tries >= MFA_MAX_TRIES) await redis.del(key, `${key}:n`);
+        const hit = await recordLoginFailure(t.email, req.ip);
+        await withSystem(async (tx) => {
+          await audit(tx, { tenantId: user.tenantId, actorType: 'USER', actorId: user.id, action: 'auth.mfa_failed', entity: 'user', entityId: user.id, ip: req.ip, meta: { email: maskEmail(t.email), tries, ua: req.headers['user-agent']?.slice(0, 160) ?? null } });
+          if (hit.accountLocked) await audit(tx, { tenantId: user.tenantId, actorType: 'SYSTEM', action: 'auth.account_locked', entity: 'user', entityId: user.id, ip: req.ip, meta: { email: maskEmail(t.email), minutes: SEC.accountLockSec / 60 } });
+          if (hit.ipBlocked) await audit(tx, { tenantId: null, actorType: 'SYSTEM', action: 'security.ip_auto_blocked', entity: 'ip', entityId: req.ip, ip: req.ip, meta: { reason: `${SEC.ipMaxFails} falhas de login em até 1 h`, minutes: SEC.ipAutoBlockSec / 60 } });
+        });
+        throw unauthorized(tries >= MFA_MAX_TRIES ? 'Muitos códigos errados. Entre com a senha de novo.' : 'Código inválido ou já usado.');
+      }
+      await redis.del(key, `${key}:n`);
+      await clearAccountFailures(t.email);
+      return finishLogin(req, reply, user, via);
+    },
+  );
+
+  /* ----- Gerenciar a própria verificação em duas etapas ----- */
+  app.get('/2fa', { preHandler: app.authenticate }, async (req) => {
+    const u = await withSystem((tx) => tx.user.findUniqueOrThrow({ where: { id: req.user.sub }, select: { role: true, totpEnabledAt: true, recoveryCodes: true } }));
+    return { enabled: !!u.totpEnabledAt, enabledAt: u.totpEnabledAt, recoveryLeft: u.totpEnabledAt ? u.recoveryCodes.length : 0, required: mfaRequiredFor(u.role) };
+  });
+
+  app.post('/2fa/setup', { preHandler: app.authenticate, config: { rateLimit: { max: 10, timeWindow: '15 minutes' } } }, async (req) => {
+    const u = await withSystem((tx) => tx.user.findUniqueOrThrow({ where: { id: req.user.sub }, select: { id: true, email: true, tenantId: true, totpEnabledAt: true } }));
+    if (u.totpEnabledAt) throw badRequest('A verificação em duas etapas já está ativa.');
+    const secret = newTotpSecret();
+    // Segredo pendente fica cifrado no Redis por 10 min, até a pessoa provar que o app gera os códigos.
+    await redis.set(setupKey(u.id), vault.enc(...totpAad(u), secret), 'EX', 600);
+    return { secret, uri: otpauthUri(u.email, secret) };
+  });
+
+  app.post(
+    '/2fa/enable',
+    { preHandler: app.authenticate, config: { rateLimit: { max: 10, timeWindow: '15 minutes' } }, schema: { body: z.object({ code: z.string().regex(/^\d{6}$/, 'Digite os 6 números do app') }) } },
+    async (req, reply) => {
+      const u = await withSystem((tx) => tx.user.findUniqueOrThrow({ where: { id: req.user.sub } }));
+      if (u.totpEnabledAt) throw badRequest('A verificação em duas etapas já está ativa.');
+      const pending = await redis.get(setupKey(u.id));
+      if (!pending) throw badRequest('O QR code expirou. Gere outro.');
+      const step = verifyTotp(vault.dec(...totpAad(u), pending), req.body.code);
+      if (step === null) throw badRequest('Código não confere. Veja se o horário do celular está automático e tente o código atual.');
+      await redis.set(`mfa:used:${u.id}:${step}`, '1', 'EX', 120);
+      const codes = newRecoveryCodes();
+      const updated = await withSystem(async (tx) => {
+        const r = await tx.user.update({ where: { id: u.id }, data: { totpSecret: pending, totpEnabledAt: new Date(), recoveryCodes: codes.map((c) => rcHash(u.id, c)) } });
+        // Sessões abertas antes (só com senha) são encerradas; esta continua com uma sessão nova.
+        await tx.refreshToken.updateMany({ where: { userId: u.id, revokedAt: null }, data: { revokedAt: new Date() } });
+        await audit(tx, { tenantId: u.tenantId, actorType: 'USER', actorId: u.id, action: 'auth.mfa_enabled', entity: 'user', entityId: u.id, ip: req.ip });
+        return r;
       });
-      const { refreshId: _id, ...session } = await issueSession(req, reply, user);
+      await redis.del(setupKey(u.id));
+      const { refreshId: _id, ...session } = await issueSession(req, reply, updated);
+      return { ...session, recoveryCodes: codes };
+    },
+  );
+
+  app.post(
+    '/2fa/disable',
+    { preHandler: app.authenticate, config: { rateLimit: { max: 5, timeWindow: '15 minutes' } }, schema: { body: z.object({ password: z.string().min(1).max(128), code: z.string().min(6).max(20) }) } },
+    async (req, reply) => {
+      const u = await withSystem((tx) => tx.user.findUniqueOrThrow({ where: { id: req.user.sub } }));
+      if (mfaRequiredFor(u.role)) throw forbidden('Para administradores da plataforma a verificação em duas etapas é obrigatória.');
+      if (!u.totpEnabledAt) throw badRequest('A verificação em duas etapas não está ativa.');
+      if (!(await argon2.verify(u.passwordHash, req.body.password))) throw badRequest('Senha incorreta');
+      if (!(await checkSecondFactor(u, req.body.code))) throw badRequest('Código inválido ou já usado.');
+      const updated = await withSystem(async (tx) => {
+        const r = await tx.user.update({ where: { id: u.id }, data: { totpSecret: null, totpEnabledAt: null, recoveryCodes: [] } });
+        await tx.refreshToken.updateMany({ where: { userId: u.id, revokedAt: null }, data: { revokedAt: new Date() } });
+        await audit(tx, { tenantId: u.tenantId, actorType: 'USER', actorId: u.id, action: 'auth.mfa_disabled', entity: 'user', entityId: u.id, ip: req.ip });
+        return r;
+      });
+      const { refreshId: _id, ...session } = await issueSession(req, reply, updated);
       return session;
+    },
+  );
+
+  app.post(
+    '/2fa/recovery-codes',
+    { preHandler: app.authenticate, config: { rateLimit: { max: 5, timeWindow: '15 minutes' } }, schema: { body: z.object({ code: z.string().regex(/^\d{6}$/, 'Digite os 6 números do app') }) } },
+    async (req) => {
+      const u = await withSystem((tx) => tx.user.findUniqueOrThrow({ where: { id: req.user.sub } }));
+      if (!u.totpEnabledAt || (await checkSecondFactor(u, req.body.code)) !== 'totp') throw badRequest('Código inválido ou já usado.');
+      const codes = newRecoveryCodes();
+      await withSystem(async (tx) => {
+        await tx.user.update({ where: { id: u.id }, data: { recoveryCodes: codes.map((c) => rcHash(u.id, c)) } });
+        await audit(tx, { tenantId: u.tenantId, actorType: 'USER', actorId: u.id, action: 'auth.mfa_recovery_regenerated', entity: 'user', entityId: u.id, ip: req.ip });
+      });
+      return { recoveryCodes: codes };
     },
   );
 
@@ -175,10 +339,11 @@ const routes: FastifyPluginAsyncZod = async (app) => {
     const u = await withSystem((tx) =>
       tx.user.findUniqueOrThrow({
         where: { id: req.user.sub },
-        select: { id: true, name: true, email: true, role: true, tenantId: true, mustChangePassword: true, termsVersion: true, tenant: { select: { name: true, plan: true, status: true } } },
+        select: { id: true, name: true, email: true, role: true, tenantId: true, mustChangePassword: true, termsVersion: true, totpEnabledAt: true, tenant: { select: { name: true, plan: true, status: true } } },
       }),
     );
-    return u;
+    const { totpEnabledAt, ...rest } = u;
+    return { ...rest, mfa: !!totpEnabledAt, mfaRequired: mfaRequiredFor(u.role) };
   });
 
   /** Aceite dos Termos de Uso e da Política de Privacidade (versão vigente), com data e IP na auditoria. */

@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { api, refreshSession, session, type AuthResult, type SessionUser } from './api';
+import { api, refreshSession, session, type AuthResult, type MfaChallenge, type SessionUser } from './api';
 
 type Role = SessionUser['role'];
 const RANK: Record<Role, number> = { ATTENDANT: 1, MANAGER: 2, OWNER: 3, PLATFORM_ADMIN: 4 };
@@ -8,7 +8,10 @@ const RANK: Record<Role, number> = { ATTENDANT: 1, MANAGER: 2, OWNER: 3, PLATFOR
 interface AuthCtx {
   user: SessionUser | null;
   ready: boolean;
-  login: (email: string, password: string) => Promise<SessionUser>;
+  login: (email: string, password: string) => Promise<SessionUser | MfaChallenge>;
+  verifyMfa: (ticket: string, code: string) => Promise<SessionUser>;
+  /** Troca a sessão por uma nova emitida pelo servidor (ex.: depois de ativar o 2FA). */
+  applySession: (r: AuthResult) => void;
   logout: () => Promise<void>;
   can: (min: Role) => boolean;
   markPasswordChanged: () => void;
@@ -35,10 +38,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [qc]);
 
   const login = useCallback(async (email: string, password: string) => {
-    const r = await api<AuthResult>('/api/auth/login', { body: { email, password }, auth: false });
+    const r = await api<AuthResult | MfaChallenge>('/api/auth/login', { body: { email, password }, auth: false });
+    if ('ticket' in r) return r;
     session.set(r.accessToken);
     setUser(r.user);
     return r.user;
+  }, []);
+
+  const verifyMfa = useCallback(async (ticket: string, code: string) => {
+    const r = await api<AuthResult>('/api/auth/login/2fa', { body: { ticket, code }, auth: false });
+    session.set(r.accessToken);
+    setUser(r.user);
+    return r.user;
+  }, []);
+
+  const applySession = useCallback((r: AuthResult) => {
+    session.set(r.accessToken);
+    setUser(r.user);
   }, []);
 
   const logout = useCallback(async () => {
@@ -53,12 +69,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       user,
       ready,
       login,
+      verifyMfa,
+      applySession,
       logout,
       can: (min) => !!user && RANK[user.role] >= RANK[min],
       markPasswordChanged: () => setUser(null),
       markTermsAccepted: (version: string) => setUser((u) => (u ? { ...u, termsVersion: version } : u)),
     }),
-    [user, ready, login, logout],
+    [user, ready, login, verifyMfa, applySession, logout],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

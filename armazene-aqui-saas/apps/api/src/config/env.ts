@@ -20,6 +20,8 @@ const schema = z.object({
 
   JWT_SECRET: z.string().min(48, 'JWT_SECRET precisa de pelo menos 48 caracteres'),
   ACCESS_TOKEN_TTL: z.string().default('15m'),
+  /** Admin da plataforma só usa o painel com 2FA ativo (verificado no servidor). */
+  MFA_ADMIN_REQUIRED: bool.prefault('true'),
   REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().min(1).max(60).default(14),
 
   DATA_KEYS: z.string().min(10),
@@ -36,7 +38,7 @@ const schema = z.object({
   S3_BUCKET: z.string().default('armazene-aqui'),
   S3_ACCESS_KEY: z.string(),
   S3_SECRET_KEY: z.string(),
-  S3_FORCE_PATH_STYLE: bool.default('true'),
+  S3_FORCE_PATH_STYLE: bool.prefault('true'),
 
   IMEI_PROVIDER: z.enum(['mock', 'http']).default('mock'),
   IMEI_PROVIDER_URL: z.string().url().optional(),

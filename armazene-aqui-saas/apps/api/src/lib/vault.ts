@@ -21,4 +21,6 @@ export const vault = {
   activeKey: ring.active,
   /** Índice cego do CPF, com escopo por loja (o mesmo CPF gera hashes diferentes em lojas diferentes). */
   cpfIndex: (tenantId: string, cpfDigits: string) => blindIndex(indexKey, `cpf:${tenantId}`, cpfDigits),
+  /** Hash com chave do servidor (HMAC): um dump do banco sozinho não permite testar códigos offline. */
+  secretIndex: (scope: string, value: string) => blindIndex(indexKey, scope, value),
 };

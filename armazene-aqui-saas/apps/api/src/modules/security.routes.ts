@@ -20,14 +20,14 @@ interface Check { id: string; group: string; label: string; status: Status; deta
 const TENANT_TABLES = ['branding', 'tenant_counters', 'users', 'sellers', 'price_entries', 'imei_checks', 'purchases', 'contract_templates', 'contracts', 'audit_logs', 'seller_documents', 'store_entities', 'tenants'];
 
 const GROUPS = {
-  auth: ['auth.login', 'auth.login_failed', 'auth.account_locked', 'auth.refresh_reuse_detected', 'auth.password_changed'],
+  auth: ['auth.login', 'auth.login_failed', 'auth.account_locked', 'auth.refresh_reuse_detected', 'auth.password_changed', 'auth.mfa_failed', 'auth.mfa_enabled', 'auth.mfa_disabled', 'auth.mfa_reset', 'auth.mfa_recovery_used', 'auth.mfa_recovery_regenerated'],
   defense: ['security.ip_auto_blocked', 'security.ip_blocked', 'security.ip_unblocked', 'security.sessions_revoked', 'security.signup_bot_blocked'],
   data: ['seller.pii_viewed', 'seller.document_viewed', 'contract.selfie_viewed', 'contract.pdf_downloaded', 'purchase.exported'],
   risk: ['contract.face_rejected', 'imei.blocked_detected'],
   admin: ['user.created', 'user.updated', 'tenant.created', 'tenant.updated', 'tenant.signup', 'platform.site_updated'],
 } as const;
-const HIGH = ['auth.refresh_reuse_detected', 'auth.account_locked', 'security.ip_auto_blocked', 'imei.blocked_detected'];
-const MEDIUM = ['auth.login_failed', 'contract.face_rejected', 'security.ip_blocked', 'security.sessions_revoked', 'security.signup_bot_blocked', 'purchase.exported', 'user.updated', 'tenant.updated', 'platform.site_updated'];
+const HIGH = ['auth.refresh_reuse_detected', 'auth.account_locked', 'auth.mfa_disabled', 'auth.mfa_reset', 'security.ip_auto_blocked', 'imei.blocked_detected'];
+const MEDIUM = ['auth.login_failed', 'auth.mfa_failed', 'auth.mfa_recovery_used', 'contract.face_rejected', 'security.ip_blocked', 'security.sessions_revoked', 'security.signup_bot_blocked', 'purchase.exported', 'user.updated', 'tenant.updated', 'platform.site_updated'];
 const ALL_ACTIONS = Object.values(GROUPS).flat();
 const severity = (a: string) => (HIGH.includes(a) ? 'high' : MEDIUM.includes(a) ? 'medium' : 'low');
 

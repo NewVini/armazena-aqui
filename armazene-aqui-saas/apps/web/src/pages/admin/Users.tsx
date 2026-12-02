@@ -3,9 +3,9 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { fDateTime, initials, ROLE_LABEL } from '../../lib/format';
-import { Alert, Badge, Button, Card, DataTable, Modal, PageHead, SelectField, Spinner, TextField, copyText, useToast } from '../../components/ui';
+import { Alert, Badge, Button, Card, Confirm, DataTable, Modal, PageHead, SelectField, Spinner, TextField, copyText, useToast } from '../../components/ui';
 
-interface U { id: string; name: string; email: string; role: string; active: boolean; lastLoginAt: string | null; purchases: number }
+interface U { id: string; name: string; email: string; role: string; active: boolean; lastLoginAt: string | null; purchases: number; mfa: boolean }
 
 export default function Users() {
   const { user, can } = useAuth();
@@ -15,6 +15,7 @@ export default function Users() {
   const [invite, setInvite] = useState(false);
   const [temp, setTemp] = useState<{ email: string; pass: string } | null>(null);
 
+  const [reset, setReset] = useState<U | null>(null);
   const toggle = async (u: U) => {
     try {
       await api(`/api/users/${u.id}`, { method: 'PATCH', body: { active: !u.active } });
@@ -38,7 +39,8 @@ export default function Users() {
               { key: 'p', label: 'Compras feitas', num: true, render: (u) => u.purchases },
               { key: 'l', label: 'Último acesso', render: (u) => (u.lastLoginAt ? fDateTime(u.lastLoginAt) : 'Nunca') },
               { key: 's', label: 'Status', render: (u) => <Badge tone={u.active ? 'ok' : 'neutral'}>{u.active ? 'Ativo' : 'Inativo'}</Badge> },
-              { key: 'a', label: 'Ação', render: (u) => (u.id === user?.id ? <span className="hint">Você</span> : <Button size="sm" onClick={() => toggle(u)}>{u.active ? 'Desativar' : 'Reativar'}</Button>) },
+              { key: 'm', label: '2 etapas', render: (u) => <Badge tone={u.mfa ? 'ok' : 'neutral'}>{u.mfa ? 'Ativa' : 'Não'}</Badge> },
+              { key: 'a', label: 'Ação', render: (u) => (u.id === user?.id ? <span className="hint">Você</span> : <div className="row" style={{ gap: 6, flexWrap: 'nowrap' }}><Button size="sm" onClick={() => toggle(u)}>{u.active ? 'Desativar' : 'Reativar'}</Button>{u.mfa && <Button size="sm" onClick={() => setReset(u)}>Redefinir 2 etapas</Button>}</div>) },
             ]}
           />
         )}
@@ -49,6 +51,25 @@ export default function Users() {
           ))}
         </div>
       </Card>
+      {reset && (
+        <Confirm
+          title="Redefinir verificação em duas etapas"
+          message={`${reset.name} perdeu o celular e os códigos de recuperação? A pessoa passa a entrar só com a senha e deve ativar de novo. As sessões abertas dela são encerradas.`}
+          confirmLabel="Redefinir"
+          danger
+          onClose={() => setReset(null)}
+          onConfirm={async () => {
+            try {
+              await api(`/api/users/${reset.id}/reset-2fa`, { method: 'POST' });
+              toast('Verificação em duas etapas redefinida');
+              qc.invalidateQueries({ queryKey: ['users'] });
+            } catch (e) {
+              toast(e instanceof ApiError ? e.message : 'Não foi possível redefinir', true);
+            }
+            setReset(null);
+          }}
+        />
+      )}
       {invite && <InviteModal canOwner={can('OWNER')} onClose={() => setInvite(false)} onCreated={(email, pass) => { setInvite(false); setTemp({ email, pass }); qc.invalidateQueries({ queryKey: ['users'] }); }} />}
       {temp && (
         <Modal title="Usuário criado" onClose={() => setTemp(null)} footer={<Button variant="primary" onClick={() => setTemp(null)}>Entendi</Button>}>

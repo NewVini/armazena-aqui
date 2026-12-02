@@ -38,7 +38,7 @@ GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO aq_app, aq_system;
 REVOKE UPDATE, DELETE, TRUNCATE ON audit_logs FROM aq_app, aq_system;
 
 -- Central de defesa: as rotas das lojas (aq_app) não leem nem escrevem; eventos não podem ser alterados.
-REVOKE ALL ON security_configs, security_events, security_blocks FROM aq_app;
+REVOKE ALL ON security_configs, security_events, security_blocks, subscription_payments FROM aq_app;
 REVOKE UPDATE, TRUNCATE ON security_events FROM aq_system;
 REVOKE DELETE, TRUNCATE ON security_configs, security_blocks FROM aq_system;
 

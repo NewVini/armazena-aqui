@@ -16,12 +16,14 @@ import { ARGON } from './auth.routes.js';
 import { tempPassword } from './users.routes.js';
 import securityRoutes from './security.routes.js';
 import defenseRoutes from './defense.routes.js';
+import dashboardRoutes from './dashboard.routes.js';
 
 const routes: FastifyPluginAsyncZod = async (app) => {
   app.addHook('preHandler', app.authenticate);
   app.addHook('preHandler', requireRole('PLATFORM_ADMIN'));
   await app.register(securityRoutes, { prefix: '/security' });
   await app.register(defenseRoutes, { prefix: '/defense' });
+  await app.register(dashboardRoutes, { prefix: '/dashboard' });
 
   /* ---------- Página pública e cadastro ---------- */
   app.get('/site', async () => {

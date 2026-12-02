@@ -448,3 +448,17 @@ model SecurityBlock {
   @@index([target, createdAt(sort: Desc)])
   @@map("security_blocks")
 }
+
+/// Cobranças da assinatura confirmadas pelo Mercado Pago (gravadas pelo webhook, lidas direto da API deles).
+model SubscriptionPayment {
+  id        String   @id // id da cobrança no Mercado Pago
+  tenantId  String   @map("tenant_id") @db.Uuid
+  amount    Decimal  @db.Decimal(10, 2)
+  status    String // approved | rejected | refunded | pending…
+  paidAt    DateTime
+  updatedAt DateTime @updatedAt
+
+  @@index([paidAt(sort: Desc)])
+  @@index([tenantId])
+  @@map("subscription_payments")
+}

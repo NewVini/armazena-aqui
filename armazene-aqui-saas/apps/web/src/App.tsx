@@ -25,6 +25,7 @@ const BrandingPage = lazy(() => import('./pages/admin/BrandingPage'));
 const Users = lazy(() => import('./pages/admin/Users'));
 const Tenants = lazy(() => import('./pages/admin/Tenants'));
 const Security = lazy(() => import('./pages/admin/Security'));
+const Panel3D = lazy(() => import('./pages/admin/Panel3D'));
 const Defense = lazy(() => import('./pages/admin/Defense'));
 const SitePage = lazy(() => import('./pages/admin/Site'));
 const Integrations = lazy(() => import('./pages/admin/Integrations'));
@@ -50,7 +51,7 @@ function Protected({ children }: { children: ReactNode }) {
 
 function Home() {
   const { user } = useAuth();
-  return user?.tenantId ? <Dashboard /> : <Navigate to="/plataforma/lojas" replace />;
+  return user?.tenantId ? <Dashboard /> : <Navigate to="/plataforma/painel" replace />;
 }
 
 export function App() {
@@ -88,6 +89,7 @@ export function App() {
           <Route path="config/usuarios" element={<Users />} />
           <Route path="plataforma/lojas" element={<Tenants />} />
           <Route path="plataforma/seguranca" element={<Security />} />
+          <Route path="plataforma/painel" element={<Panel3D />} />
           <Route path="plataforma/defesas" element={<Defense />} />
           <Route path="plataforma/site" element={<SitePage />} />
           <Route path="plataforma/integracoes" element={<Integrations />} />

@@ -211,7 +211,7 @@ async function enforce(req: FastifyRequest, reply: FastifyReply, hit: Hit, mode:
   if (mode === 'block') return refuse(req, reply, 403, 'BLOCKED', 'Requisição recusada por segurança. Se for engano, fale com o suporte e informe o código.');
 }
 
-export const exempt = (url: string) => url === '/api/health' || url.startsWith('/api/public/billing/webhook');
+export const exempt = (url: string) => url === '/api/health' || url.startsWith('/api/public/billing/mercadopago');
 
 async function onRequest(req: FastifyRequest, reply: FastifyReply) {
   if (req.url === '/api/health') return;

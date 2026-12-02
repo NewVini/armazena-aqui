@@ -28,6 +28,7 @@ const NAV: Array<[string, Item[]]> = [
     { to: '/config/assinatura', label: 'Assinatura', icon: 'wallet', tenant: true, min: 'OWNER' },
   ]],
   ['Plataforma', [
+    { to: '/plataforma/painel', label: 'Painel', icon: 'chart', min: 'PLATFORM_ADMIN' },
     { to: '/plataforma/lojas', label: 'Lojas (SaaS)', icon: 'store', min: 'PLATFORM_ADMIN' },
     { to: '/plataforma/site', label: 'Site e cadastro', icon: 'palette', min: 'PLATFORM_ADMIN' },
     { to: '/plataforma/integracoes', label: 'Integrações', icon: 'refresh', min: 'PLATFORM_ADMIN' },

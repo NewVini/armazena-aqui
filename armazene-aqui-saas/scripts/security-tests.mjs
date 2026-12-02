@@ -222,7 +222,7 @@ async function enroll(cred) {
   return en.json;
 }
 redisDel(['aq-rl:*', 'sec:fail:*', 'mfa:*']);
-scalar('UPDATE security_blocks SET "removedAt" = now(), "removedBy" = \'bateria\' WHERE "removedAt" IS NULL');
+scalar('DELETE FROM security_blocks'); // ambiente descartável: a reincidência começa do zero
 scalar('DELETE FROM security_configs'); // começa do padrão de fábrica (tudo em observação)
 await sleep(6000);
 for (const c of Object.values(C)) await enroll(c);

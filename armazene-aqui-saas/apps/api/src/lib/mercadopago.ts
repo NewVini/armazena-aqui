@@ -43,7 +43,7 @@ export function createSubscription(token: string, p: { reason: string; amount: n
 
 export const getSubscription = (token: string, id: string) => call<Preapproval>(token, `/preapproval/${encodeURIComponent(id)}`);
 export const getAuthorizedPayment = (token: string, id: string) =>
-  call<{ id: number; preapproval_id: string; status: string; payment?: { status?: string } }>(token, `/authorized_payments/${encodeURIComponent(id)}`);
+  call<{ id: number; preapproval_id: string; status: string; transaction_amount?: number; debit_date?: string; payment?: { id?: number; status?: string } }>(token, `/authorized_payments/${encodeURIComponent(id)}`);
 export const cancelSubscription = (token: string, id: string) =>
   call<Preapproval>(token, `/preapproval/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify({ status: 'cancelled' }) });
 

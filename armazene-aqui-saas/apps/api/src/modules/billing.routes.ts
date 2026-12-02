@@ -27,6 +27,18 @@ async function applySubscription(token: string, preapprovalId: string, ip: strin
   await invalidate(`tenant:status:${tenantId}`);
 }
 
+/** Registra a cobrança (valor e situação vêm da API do Mercado Pago, nunca do corpo do webhook). */
+async function recordPayment(pay: Awaited<ReturnType<typeof getAuthorizedPayment>>) {
+  const amount = Number(pay.transaction_amount);
+  if (!pay.preapproval_id || !Number.isFinite(amount) || amount <= 0) return;
+  const paidAt = pay.debit_date && !Number.isNaN(Date.parse(pay.debit_date)) ? new Date(pay.debit_date) : new Date();
+  const status = (pay.payment?.status ?? pay.status).slice(0, 30);
+  await withSystem(async (tx) => {
+    const t = await tx.tenant.findFirst({ where: { subscriptionId: pay.preapproval_id }, select: { id: true } });
+    if (t) await tx.subscriptionPayment.upsert({ where: { id: String(pay.id) }, create: { id: String(pay.id), tenantId: t.id, amount, status, paidAt }, update: { status, amount } });
+  });
+}
+
 /** Rotas da loja: /api/billing */
 export const billingRoutes: FastifyPluginAsyncZod = async (app) => {
   app.addHook('preHandler', app.authenticate);
@@ -88,6 +100,7 @@ export const billingWebhook: FastifyPluginAsyncZod = async (app) => {
         else if (type === 'subscription_authorized_payment') {
           const pay = await getAuthorizedPayment(token, id);
           if (pay.preapproval_id) await applySubscription(token, pay.preapproval_id, req.ip);
+          await recordPayment(pay);
         }
       } catch (err) {
         req.log.warn({ err, type }, 'webhook do Mercado Pago não processado');

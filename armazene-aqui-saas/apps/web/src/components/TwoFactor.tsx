@@ -114,7 +114,7 @@ export function TwoFactorSetup({ onDone }: { onDone: () => void }) {
           <li>Digite o código de 6 números que o app gerar.</li>
         </ol>
         {err && <Alert tone="bad" icon="alert" title={err} />}
-        <Button variant="primary" icon="shield" loading={busy} onClick={start}>Ativar verificação em duas etapas</Button>
+        <Button variant="primary" icon="shield" loading={busy} onClick={start}>Mostrar QR code para escanear</Button>
       </>
     );
   }
@@ -137,15 +137,16 @@ export function TwoFactorSetup({ onDone }: { onDone: () => void }) {
   );
 }
 
-/** Admin da plataforma sem 2FA: só entra no painel depois de ativar. */
+/** Perfil com 2FA obrigatório e ainda sem app cadastrado: só entra no painel depois de escanear. */
 export function MfaGate() {
-  const { logout } = useAuth();
+  const { logout, user } = useAuth();
+  const admin = user?.role === 'PLATFORM_ADMIN';
   return (
     <div className="center">
       <div className="card auth-card terms-gate">
         <div className="logo" style={{ padding: '0 0 14px' }}><span className="mark">CS</span><span>Contrato Salvo</span></div>
-        <h1 style={{ fontSize: 22, marginBottom: 6 }}>Proteja o acesso de administrador</h1>
-        <p className="muted" style={{ marginTop: 0 }}>O painel da plataforma vê dados de todas as lojas. Para entrar, ative a verificação em duas etapas: além da senha, pediremos um código do seu celular.</p>
+        <h1 style={{ fontSize: 22, marginBottom: 6 }}>{admin ? 'Proteja o acesso de administrador' : 'Proteja o acesso à sua loja'}</h1>
+        <p className="muted" style={{ marginTop: 0 }}>{admin ? 'O painel da plataforma vê dados de todas as lojas.' : 'Sua conta guarda documentos e contratos dos seus clientes.'} Para entrar, escaneie o QR code com um app autenticador: além da senha, pediremos um código do seu celular.</p>
         <TwoFactorSetup onDone={() => undefined} />
         <button className="link" style={{ marginTop: 12, display: 'block', marginInline: 'auto' }} onClick={() => void logout()}>Sair</button>
       </div>

@@ -97,6 +97,8 @@ async function request(path: string, o: Opts, retry = true): Promise<Response> {
     } catch {
       /* sem corpo */
     }
+    // 2FA virou obrigatório com a sessão aberta: mostra a tela de ativação.
+    if (j.code === 'MFA_REQUIRED') window.dispatchEvent(new Event('cs-mfa-required'));
     throw new ApiError(res.status, j.code ?? 'ERROR', j.message ?? 'Erro inesperado. Tente novamente.', j.details);
   }
   return res;

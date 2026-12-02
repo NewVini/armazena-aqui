@@ -32,6 +32,7 @@ const NAV: Array<[string, Item[]]> = [
     { to: '/plataforma/site', label: 'Site e cadastro', icon: 'palette', min: 'PLATFORM_ADMIN' },
     { to: '/plataforma/integracoes', label: 'Integrações', icon: 'refresh', min: 'PLATFORM_ADMIN' },
     { to: '/plataforma/seguranca', label: 'Segurança', icon: 'lock', min: 'PLATFORM_ADMIN' },
+    { to: '/plataforma/defesas', label: 'Defesas', icon: 'shield', min: 'PLATFORM_ADMIN' },
   ]],
 ];
 

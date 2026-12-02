@@ -25,6 +25,7 @@ const BrandingPage = lazy(() => import('./pages/admin/BrandingPage'));
 const Users = lazy(() => import('./pages/admin/Users'));
 const Tenants = lazy(() => import('./pages/admin/Tenants'));
 const Security = lazy(() => import('./pages/admin/Security'));
+const Defense = lazy(() => import('./pages/admin/Defense'));
 const SitePage = lazy(() => import('./pages/admin/Site'));
 const Integrations = lazy(() => import('./pages/admin/Integrations'));
 const Billing = lazy(() => import('./pages/admin/Billing'));
@@ -42,7 +43,7 @@ function Protected({ children }: { children: ReactNode }) {
   if (user.mustChangePassword && loc.pathname !== '/senha') return <Navigate to="/senha" replace />;
   // Termos e Política em versão nova: aceite antes de usar o painel.
   if (legalVersion && user.termsVersion !== legalVersion && !user.mustChangePassword) return <TermsGate version={legalVersion} />;
-  // Admin da plataforma: o servidor recusa o painel sem 2FA; aqui ele ativa antes de seguir.
+  // Perfil com 2FA obrigatório: o servidor recusa tudo sem ele; aqui a pessoa escaneia antes de seguir.
   if (user.mfaRequired && !user.mfa && !user.mustChangePassword) return <MfaGate />;
   return <>{children}</>;
 }
@@ -87,6 +88,7 @@ export function App() {
           <Route path="config/usuarios" element={<Users />} />
           <Route path="plataforma/lojas" element={<Tenants />} />
           <Route path="plataforma/seguranca" element={<Security />} />
+          <Route path="plataforma/defesas" element={<Defense />} />
           <Route path="plataforma/site" element={<SitePage />} />
           <Route path="plataforma/integracoes" element={<Integrations />} />
           <Route path="config/assinatura" element={<Billing />} />

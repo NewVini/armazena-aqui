@@ -37,6 +37,11 @@ GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO aq_app, aq_system;
 -- Trilha de auditoria é somente inclusão.
 REVOKE UPDATE, DELETE, TRUNCATE ON audit_logs FROM aq_app, aq_system;
 
+-- Central de defesa: as rotas das lojas (aq_app) não leem nem escrevem; eventos não podem ser alterados.
+REVOKE ALL ON security_configs, security_events, security_blocks FROM aq_app;
+REVOKE UPDATE, TRUNCATE ON security_events FROM aq_system;
+REVOKE DELETE, TRUNCATE ON security_configs, security_blocks FROM aq_system;
+
 -- Tabela de controle do Prisma não é acessível pela aplicação.
 DO $$ BEGIN
   IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = '_prisma_migrations') THEN

@@ -3,7 +3,8 @@
  * Bateria de testes de segurança: ataques reais contra o sistema rodando (API, banco, cache, storage e logs).
  *
  *   Local:   ADMIN_EMAIL=… ADMIN_PASS=… OWNER_EMAIL=… OWNER_PASS=… ATT_EMAIL=… ATT_PASS=… node scripts/security-tests.mjs
- *   VPS:     BASE=https://contratosalvo.com SEC_SSH=root@IP (mesmas variáveis de login) node scripts/security-tests.mjs
+ *   Homologação: SEC_ALLOW_REMOTE=homologacao BASE=… SEC_SSH=root@IP (mesmas variáveis) node scripts/security-tests.mjs
+ *   Produção:    nunca (recusa rodar). Use scripts/prod-check.mjs, que só lê.
  *
  * ADMIN_TOTP  chave do app autenticador do admin (base32): o painel da plataforma exige 2FA.
  *
@@ -45,6 +46,11 @@ const RUN = Date.now().toString(36);
 const HTTPS = BASE.startsWith('https://');
 const HOST = new URL(BASE).hostname;
 const REMOTE = !['localhost', '127.0.0.1'].includes(HOST);
+// A bateria ataca, cria contas e mexe no 2FA de teste: só local ou homologação, nunca em produção.
+if (REMOTE && process.env.SEC_ALLOW_REMOTE !== 'homologacao') {
+  console.error('Esta bateria só roda em ambiente local ou de homologação (SEC_ALLOW_REMOTE=homologacao).\nPara produção use: node scripts/prod-check.mjs');
+  process.exit(2);
+}
 const sha256 = (s) => createHash('sha256').update(s).digest('hex');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -201,6 +207,26 @@ async function test(group, name, barrier, fn) {
 }
 const statuses = (arr) => arr.join(' ');
 
+/** Zera e cadastra o 2FA da conta de teste (ambiente descartável), como a pessoa faria ao escanear o QR code. */
+async function enroll(cred) {
+  scalar(`UPDATE users SET "totpSecret" = NULL, "totpEnabledAt" = NULL, "recoveryCodes" = '{}' WHERE email = '${cred.email.toLowerCase().replace(/'/g, "''")}'`);
+  cred.totp = undefined;
+  redisDel(['mfa:used:*']); // chave nova: os passos usados com a antiga não contam
+  const s = await login(cred);
+  const setup = await http('POST', '/api/auth/2fa/setup', { token: s.token });
+  const secret = setup.json?.secret;
+  if (!secret) throw new Error(`cadastro do 2FA de ${cred.email} falhou: ${setup.status} ${s.status}`);
+  const en = await http('POST', '/api/auth/2fa/enable', { token: s.token, body: { code: await freshCode(secret) } });
+  if (en.status !== 200) throw new Error(`ativação do 2FA falhou: ${en.status}`);
+  cred.totp = secret;
+  return en.json;
+}
+redisDel(['aq-rl:*', 'sec:fail:*', 'mfa:*']);
+scalar('UPDATE security_blocks SET "removedAt" = now(), "removedBy" = \'bateria\' WHERE "removedAt" IS NULL');
+scalar('DELETE FROM security_configs'); // começa do padrão de fábrica (tudo em observação)
+await sleep(6000);
+for (const c of Object.values(C)) await enroll(c);
+
 const started = new Date();
 const admin = await login(C.admin);
 if (!admin.token) {
@@ -214,7 +240,10 @@ if (!MYIP) {
   process.exit(2);
 }
 const TEST_IPS = ['198.51.100.*', '203.0.113.*'];
-const resetMine = () => redisDel([`aq-rl:*${MYIP}*`, `sec:fail:ip:${MYIP}`, ...TEST_IPS.map((p) => `sec:fail:ip:${p}`), ...TEST_IPS.map((p) => `sec:block:${p}`), ...TEST_IPS.map((p) => `aq-rl:*${p}*`)]);
+const resetMine = () => {
+  scalar(`UPDATE security_blocks SET "removedAt" = now(), "removedBy" = 'bateria' WHERE "removedAt" IS NULL AND (target LIKE '198.51.100.%' OR target LIKE '203.0.113.%')`);
+  return redisDel([`aq-rl:*${MYIP}*`, 'aq-rl:login*', `sec:fail:ip:${MYIP}`, ...TEST_IPS.map((p) => `sec:fail:ip:${p}`), ...TEST_IPS.map((p) => `aq-rl:*${p}*`)]);
+};
 resetMine();
 console.log(`Alvo: ${BASE} · seu IP visto pela API: ${MYIP} · acesso interno: ${SSH ? `ssh ${SSH}` : 'docker local'}\n`);
 
@@ -334,7 +363,10 @@ const password2 = async () => (await http('POST', '/api/auth/login', { body: { e
 const second = (ticket, code) => http('POST', '/api/auth/login/2fa', { body: { ticket, code } });
 
 await test('Duas etapas', 'Senha certa sem o código do celular não abre sessão', '2FA por app autenticador (TOTP, RFC 6238): a senha sozinha não basta', async () => {
+  C.att.totp = undefined;
   const s = await login(C.att);
+  const gate = await http('GET', '/api/purchases', { token: s.token });
+  ok(gate.status === 403 && gate.json?.code === 'MFA_REQUIRED', `lojista sem 2FA não usa nada do painel até escanear o QR code (${gate.status} ${gate.json?.code ?? ''})`);
   const setup = await http('POST', '/api/auth/2fa/setup', { token: s.token });
   ok(setup.status === 200 && /^[A-Z2-7]{32}$/.test(setup.json?.secret ?? '') && setup.json?.uri?.startsWith('otpauth://totp/'), `ativação gera chave de 160 bits e QR code (${setup.status})`);
   mfa.secret = setup.json?.secret;
@@ -422,18 +454,14 @@ await test('Duas etapas', 'Painel da plataforma exige 2FA', 'admin sem 2FA não 
   ok(off.status === 403, `admin não consegue desligar o próprio 2FA (${off.status})`);
 });
 
-await test('Duas etapas', 'Desligar o 2FA exige senha e código', 'confirmação dupla; sessões antigas encerradas', async () => {
+await test('Duas etapas', 'Lojista não consegue desligar o 2FA obrigatório', 'obrigatório por perfil, definido no painel e checado na API', async () => {
   if (!mfa.codes.length) return SKIP;
   const s = await second(await password2(), await freshCode(mfa.secret));
-  const noPass = await http('POST', '/api/auth/2fa/disable', { token: s.json?.accessToken, body: { password: 'senha-errada-123', code: mfa.codes[2] } });
-  ok(noPass.status === 400, `senha errada não desliga (${noPass.status})`);
   const off = await http('POST', '/api/auth/2fa/disable', { token: s.json?.accessToken, body: { password: C.att.password, code: mfa.codes[2] } });
-  ok(off.status === 200, `senha + código desligam (${off.status})`);
-  const back = await login(C.att);
-  ok(!!back.token, 'conta volta a entrar só com a senha');
+  ok(off.status === 403, `desligar é recusado mesmo com senha e código certos (${off.status})`);
 });
-clear2fa();
 clearAcct();
+await enroll(C.att);
 resetMine();
 
 await test('Login e sessão', 'Ataque distribuído (muitos IPs) trava a conta', `conta trava após 10 erros seguidos, de qualquer IP, por 15 min`, async () => {
@@ -698,6 +726,146 @@ await test('Entradas maliciosas', 'Cadastro pelo site barra robôs e dados invá
   ok(s.includes(429), `cadastros em sequência do mesmo IP são barrados (${statuses(s)})`, `sem limite de cadastros por IP (${statuses(s)})`);
 });
 resetMine();
+
+/* ======== Defesas configuráveis ======== */
+
+const D = (m, p, o = {}) => http(m, `/api/admin/defense${p}`, { token: admin.token, ...o });
+const view = async () => (await D('GET', '')).json;
+const initial = await view();
+let saved = null;
+async function saveCfg(mut, { code, testMinutes, reason = 'bateria de testes' } = {}) {
+  const v = await view();
+  const config = structuredClone(v.config);
+  mut(config);
+  return D('PUT', '/config', { body: { config, reason, baseVersion: v.meta.version, ...(code && { code }), ...(testMinutes && { testMinutes }) } });
+}
+const step = () => freshCode(C.admin.totp);
+const ownerD = await login(C.owner);
+const SEVERAL = { 'user-agent': 'Mozilla/5.0' };
+
+await test('Defesas', 'Configuração recusa valores perigosos', 'limites mínimo e máximo em todo valor; nada que tranque ou abra tudo', async () => {
+  const bad = [
+    ['limite zero', (c) => { c.limits.ipPerMin = 0; }],
+    ['faixa que pega a internet inteira', (c) => { c.protectedIps = [{ target: '0.0.0.0/0', note: 'tudo', until: null }]; }],
+    ['trava de conta com 1.000 erros', (c) => { c.login.accountMaxFails = 1000; }],
+    ['regra que bloqueia o site todo', (c) => { c.customRules = [{ id: 'tudo', name: 'tudo', mode: 'block', action: 'ban', when: { pathStarts: '/api/' }, until: null }]; }],
+    ['modo inventado', (c) => { c.families.sqli = 'permitir'; }],
+  ];
+  for (const [n, mut] of bad) ok((await saveCfg(mut)).status === 400, `${n}: recusado`);
+  const own = await D('POST', '/blocks', { body: { target: MYIP, hours: 1, reason: 'teste' } });
+  ok(own.status === 400, `bloquear o próprio IP: recusado (${own.status})`);
+  ok((await D('PUT', '/config', { body: { config: initial.config, reason: 'teste de conflito', baseVersion: 999999 } })).status === 409, 'mudança em cima de versão velha: recusada');
+});
+
+await test('Defesas', 'Afrouxar a defesa exige código novo do app', 'step-up com 2FA em toda mudança crítica, gravado na auditoria', async () => {
+  for (const [n, mut] of [['desligar o firewall', (c) => { c.modules.waf = false; }], ['tirar o 2FA dos donos', (c) => { c.identity.mfaOwner = false; }], ['IP protegido', (c) => { c.protectedIps = [{ target: '198.51.100.9', note: 'teste', until: null }]; }], ['desligar regra', (c) => { c.families.xss = 'off'; }]]) {
+    const r = await saveCfg(mut);
+    ok(r.status === 403 && r.json?.code === 'STEP_UP', `${n} sem código: ${r.status} ${r.json?.code ?? ''}`);
+  }
+  ok((await saveCfg((c) => { c.modules.waf = false; }, { code: '000000' })).status === 403, 'código errado: recusado');
+  const o = await http('GET', '/api/admin/defense', { token: (await login(C.owner)).token });
+  ok(o.status === 403, `lojista não vê as defesas (${o.status})`);
+});
+
+await test('Defesas', 'Regra nova observa antes de bloquear', 'em observação o ataque passa, mas fica registrado como "teria bloqueado"', async () => {
+  const marker = `zz${RUN}`;
+  const r = await http('GET', `/api/sellers?q=${encodeURIComponent(`${marker}{{7*7}}`)}`, { token: ownerD.token, headers: SEVERAL });
+  ok(r.status === 200, `em observação não atrapalha ninguém (${r.status})`);
+  await sleep(2600);
+  const ev = (await D('GET', '/events?family=ssti&mode=observe')).json?.items ?? [];
+  ok(ev.some((e) => e.path === '/api/sellers'), 'evento "teria bloqueado" aparece no diário');
+  ok(!JSON.stringify(ev).includes(marker), 'o diário não guarda o que foi digitado na busca');
+});
+
+await test('Defesas', 'Firewall em bloqueio barra os ataques', 'OWASP Top 10 no endereço, corpo, cabeçalhos e iscas', async () => {
+  const r = await saveCfg((c) => { for (const k of Object.keys(c.families)) if (c.families[k] === 'observe') c.families[k] = 'block'; });
+  ok(r.status === 200, `todas as regras em bloqueio (${r.status} ${r.json?.message ?? ''})`);
+  saved = r.json?.version;
+  const attacks = ["' or 1=1--", '1 union select null', "'; drop table users", 'pg_sleep(9)', '<script>alert(1)</script>', '<img src=x onerror=alert(1)>', 'javascript:alert(1)', '../../../etc/passwd', '..%2f..%2fetc', '/etc/shadow', 'file:///etc/hosts', '; cat /etc/passwd', '$(id)', '| whoami', '{{7*7}}', '${7*7}', '${jndi:ldap://x/a}', '${lower:j}', 'http://169.254.169.254/', 'http://localhost:6379', 'gopher://127.0.0.1', '<!DOCTYPE a [<!ENTITY b "c">]>', 'rO0ABXNy', '__proto__', 'constructor.prototype', '[$ne]', 'a\u0000b', 'php://filter', 'http://[::1]/', "x' and sleep(5)#"];
+  let url = 0, body = 0;
+  for (const a of attacks) {
+    if ((await http('GET', `/api/sellers?q=${encodeURIComponent(a)}`, { token: ownerD.token })).json?.code === 'BLOCKED') url++;
+    if ((await http('POST', '/api/auth/login', { body: { email: 'x@example.com', outro: a, password: 'x' } })).json?.code === 'BLOCKED') body++;
+  }
+  ok(url === attacks.length, `${url} de ${attacks.length} barrados no endereço`);
+  ok(body === attacks.length, `${body} de ${attacks.length} barrados no corpo`);
+  const traps = ['/.env', '/.git/config', '/wp-login.php', '/wp-admin/', '/phpmyadmin/', '/x.php', '/backup.sql', '/.aws/credentials', '/api/.env', '/actuator/health'];
+  const ts = [];
+  for (const t of traps) ts.push((await http('GET', t)).json?.code);
+  ok(ts.every((c) => c === 'BLOCKED'), `${ts.filter((c) => c === 'BLOCKED').length} de ${traps.length} iscas barradas (antes respondiam a página do site)`);
+  const uas = ['sqlmap/1.8', 'Nikto/2.5', 'Nuclei', 'ffuf/2', 'gobuster', '${jndi:ldap://x}'];
+  const us = [];
+  for (const u of uas) us.push((await http('GET', '/api/public/site', { headers: { 'user-agent': u } })).json?.code);
+  ok(us.every((c) => c === 'BLOCKED'), `${us.filter((c) => c === 'BLOCKED').length} de ${uas.length} ferramentas barradas`);
+  const spoof = await http('GET', '/api/public/site', { headers: { 'x-original-uri': '/limpo', referer: '<script>' } });
+  ok(spoof.json?.code === 'BLOCKED', 'cabeçalho interno forjado não engana o firewall');
+  ok((await http('POST', '/api/auth/login', { raw: '{"__proto__":{"a":1},"email":"a@b.co","password":"x"}', headers: { 'content-type': 'application/json' } })).status >= 400, 'prototype pollution no JSON recusada');
+});
+
+await test('Defesas', 'Uso normal passa com o firewall em bloqueio', 'zero falso positivo com textos em português', async () => {
+  const oks = ["O'Neil", "Joana D'Arc", 'select da Samsung', 'Av. Santos Dumont, 1500 - Sala 2 & 3', 'Loja Select & Cia', 'R$ 1.500,00 (à vista)', 'união e seleção', 'C:\\Fotos', '50% off', 'iOS; Android', '10 ou mais = desconto'];
+  const st = [];
+  for (const t of oks) st.push((await http('GET', `/api/sellers?q=${encodeURIComponent(t)}`, { token: ownerD.token })).status);
+  ok(st.every((x) => x === 200), `buscas normais: ${statuses(st)}`);
+  for (const u of ['/', '/termos', '/api/public/site', '/api/health', '/.well-known/security.txt']) ok((await http('GET', u)).status < 400, `${u} continua no ar`);
+  const strange = await http('POST', '/api/auth/login', { body: { email: 'x@example.com', password: "' or 1=1-- <script>" } });
+  ok(strange.status === 401, `senha com símbolos não é confundida com ataque (${strange.status})`);
+  const v = await view();
+  note(`firewall: média ${v.stats.wafMs.avg.toFixed(3)} ms, 99% em ${v.stats.wafMs.p99.toFixed(3)} ms (${v.stats.wafMs.samples} medições)`);
+  ok(v.stats.wafMs.p99 < 1, 'abaixo de 1 ms por requisição');
+});
+
+await test('Defesas', 'Bloqueio automático com escada de reincidência', 'isca na primeira; prazo cresce a cada vez; IP protegido é imune', async () => {
+  const r = await saveCfg((c) => { c.autoBlock.mode = 'block'; });
+  ok(r.status === 200, `bloqueio automático ligado (${r.status})`);
+  const ip = '203.0.113.200';
+  const hits = [innerGet(ip, '/api/.env'), (await sleep(800), innerGet(ip, '/api/public/site'))];
+  ok(hits[1] === 403, `IP que mexeu na isca fica fora de tudo (${statuses(hits)})`);
+  const b1 = (await view()).blocks.find((b) => b.target === ip);
+  ok(!!b1 && b1.auto, `bloqueio registrado: ${b1?.reason ?? 'não encontrado'}`);
+  await D('POST', '/blocks/remove', { body: { target: ip } });
+  ok(innerGet(ip, '/api/public/site') === 200, 'liberar pelo painel vale na hora');
+  await sleep(100);
+  innerGet(ip, '/api/.env');
+  await sleep(800);
+  const b2 = (await view()).blocks.find((b) => b.target === ip);
+  const h = (b) => (b ? Math.round((new Date(b.until) - new Date(b.createdAt)) / 3.6e6) : 0);
+  ok(h(b2) > h(b1), `reincidência: ${h(b1)} h → ${h(b2)} h`);
+  const cidr = await D('POST', '/blocks', { body: { target: '198.51.100.0/24', hours: 1, reason: 'faixa de teste' } });
+  ok(cidr.status === 200 && innerGet('198.51.100.77', '/api/public/site') === 403, 'bloqueio de faixa (CIDR) vale para todos da faixa');
+  ok(innerGet('198.51.101.77', '/api/public/site') === 200, 'vizinho fora da faixa não é afetado');
+});
+
+await test('Defesas', 'Patch virtual e limite por IP', 'regra própria fecha um caminho na hora; janela deslizante em memória', async () => {
+  const rule = { id: `patch-${RUN}`, name: 'Patch de teste', mode: 'block', action: 'block', when: { pathStarts: '/api/public/site' }, until: null };
+  const sim = await D('POST', '/simulate', { body: { rule } });
+  ok(sim.status === 200 && sim.json.hits > 0, `simulação contra requisições reais: ${sim.json?.hits} de ${sim.json?.total}`);
+  ok((await saveCfg((c) => { c.customRules = [rule]; c.limits.mode = 'block'; c.limits.ipPerMin = 60; c.protectedIps = [{ target: MYIP, note: 'bateria', until: null }]; }, { code: await step() })).status === 200, 'patch virtual no ar (IP da equipe protegido do limite)');
+  ok(innerGet('203.0.113.50', '/api/public/site') === 403, 'caminho fechado na hora');
+  ok(innerGet('203.0.113.50', '/api/health') === 200, 'resto continua no ar');
+  const script = 'for i in $(seq 1 75); do wget -q -S -O /dev/null --header "x-forwarded-for: 203.0.113.60" http://api:3333/api/nada 2>&1 | grep -o "HTTP/1.1 [0-9]*" | tail -1 | cut -d" " -f2; done';
+  const out = dx('web', script).out.split('\n').map(Number);
+  ok(out.slice(0, 55).every((x) => x === 404) && out.slice(-5).every((x) => x === 429), `limite de 60/min por IP: ${out.filter((x) => x === 404).length} passaram, ${out.filter((x) => x === 429).length} barradas`);
+});
+
+await test('Defesas', 'Mudança arriscada volta sozinha e versões podem ser restauradas', 'teste com reversão, confirmação, diferença e volta', async () => {
+  const before = (await view()).meta.version;
+  const r = await saveCfg((c) => { c.limits.ipPerMin = 900; c.limits.mode = 'observe'; c.customRules = []; }, { testMinutes: 2, code: await step() });
+  ok(r.status === 200, `versão em teste criada (${r.status} ${r.json?.message ?? ''})`);
+  scalar(`UPDATE security_configs SET "revertAt" = now() - interval '1 second' WHERE version = ${r.json?.version ?? 0}`);
+  await sleep(7000);
+  const v = await view();
+  ok(v.meta.version > r.json.version && v.config.limits.ipPerMin === 60, `sem confirmação, voltou sozinha (versão ${v.meta.version}, criada por ${v.last?.author})`);
+  const d = await D('GET', `/versions/${before}`);
+  ok(d.status === 200 && Array.isArray(d.json?.changes), 'diferença entre versões disponível');
+  const back = await D('POST', '/rollback', { body: { version: initial.meta.version, reason: 'fim da bateria', code: await step() } });
+  ok(back.status === 200, `volta à versão inicial (${back.status} ${back.json?.message ?? ''})`);
+  ok(Number(scalar(`SELECT count(*) FROM audit_logs WHERE action = 'security.config_changed' AND "createdAt" > now() - interval '10 minutes'`)) >= 5, 'cada mudança na auditoria com autor, motivo, antes e depois');
+  ok(psql('SELECT 1 FROM security_blocks', 'aq_app').code !== 0 && psql("UPDATE security_events SET rule = 'x'", 'aq_system').code !== 0, 'lojas não leem as defesas; eventos não podem ser alterados');
+});
+resetMine();
+scalar('DELETE FROM security_configs');
+await sleep(6000);
 
 /* ======== Dados cifrados em repouso ======== */
 

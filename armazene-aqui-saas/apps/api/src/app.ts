@@ -13,7 +13,8 @@ import { env, isProd } from './config/env.js';
 import { AppError } from './lib/errors.js';
 import { redis } from './lib/redis.js';
 import { prisma } from './lib/db.js';
-import { bump, isBlocked } from './lib/security.js';
+import { bump } from './lib/security.js';
+import { startEngine } from './security/engine.js';
 import { scrubUrl } from './lib/scrub.js';
 import authPlugin from './plugins/auth.js';
 import authRoutes from './modules/auth.routes.js';
@@ -67,14 +68,8 @@ export async function buildApp() {
   });
   await app.register(cookie);
   await app.register(compress, { global: true, threshold: 1024, encodings: ['br', 'gzip'] });
-  // IP bloqueado (manual no painel de segurança ou automático por força bruta) não passa daqui.
-  app.addHook('onRequest', async (req, reply) => {
-    if (req.url === '/api/health') return;
-    if (await isBlocked(req.ip)) {
-      await bump('blocked_hit', req.ip);
-      return reply.status(403).send({ code: 'IP_BLOCKED', message: 'Acesso bloqueado por segurança. Fale com o suporte.' });
-    }
-  });
+  // Bloqueios, sobrecarga, limites e firewall de aplicação (configurável em Plataforma → Defesas).
+  await startEngine(app);
 
   await app.register(rateLimit, {
     global: true,
@@ -108,6 +103,9 @@ export async function buildApp() {
     req.log.error({ err }, 'erro não tratado');
     return reply.status(500).send({ code: 'INTERNAL', message: 'Erro interno. Tente novamente.', requestId: req.id });
   });
+
+  // Iscas (o nginx manda para cá o que ninguém legítimo pede). O registro acontece no motor de defesa.
+  app.all('/api/_trap', async (_req, reply) => reply.status(404).send({ code: 'NOT_FOUND', message: 'Não encontrado' }));
 
   // Rota inexistente: resposta neutra (a padrão repetia o método e o caminho e identificava o framework).
   app.setNotFoundHandler((_req, reply) => reply.status(404).send({ code: 'NOT_FOUND', message: 'Não encontrado' }));

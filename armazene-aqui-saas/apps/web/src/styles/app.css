@@ -377,3 +377,19 @@ tr.click{cursor:pointer}tr.click:hover td{background:var(--surface-2)}
 .mfa-secret:hover,.mfa-secret:focus-visible{border-color:var(--brand)}
 .mfa-codes{list-style:none;margin:14px 0;padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 .mfa-codes code{display:block;text-align:center;padding:8px;border:1px solid var(--line);border-radius:10px;background:var(--surface);font-size:15px;letter-spacing:.08em}
+
+/* Defesas */
+.def{display:grid;gap:16px}.def>*{min-width:0;margin:0}
+.def-list{display:grid;gap:5px;margin-top:14px;font-size:13.5px}
+.def-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:16px}
+.def-cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(330px,100%),1fr));gap:16px;align-items:start}
+.def-two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.def-chart{display:flex;align-items:flex-end;gap:2px;height:110px}
+.def-chart span{position:relative;flex:1;height:100%;min-width:2px}
+.def-chart i{position:absolute;left:0;right:0;bottom:0;background:var(--line);border-radius:2px 2px 0 0}
+.def-chart i.w{background:#e0a100}.def-chart i.b{background:#d92d20}
+.def-fams{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(330px,100%),1fr));gap:8px 18px}
+.def-fam{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}
+.def-fam>div{display:grid}.def-fam .select{width:auto;min-width:130px}
+.def-fam .m-block{border-color:#d92d20}.def-fam .m-off{opacity:.65}
+.def-diff{margin:0 0 12px;padding-left:18px;max-height:220px;overflow:auto;font-size:13.5px;word-break:break-word}

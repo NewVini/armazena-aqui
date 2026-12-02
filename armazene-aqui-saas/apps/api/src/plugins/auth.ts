@@ -7,6 +7,7 @@ import { AppError, forbidden, unauthorized } from '../lib/errors.js';
 import { cached, redis } from '../lib/redis.js';
 import { withSystem } from '../lib/db.js';
 import { sessionCutKey } from '../lib/security.js';
+import { checkAccount } from '../security/engine.js';
 
 export interface AuthUser {
   sub: string;
@@ -63,6 +64,7 @@ export default fp(async (app) => {
       if (!status) throw unauthorized();
       if (status === 'SUSPENDED') throw forbidden('Loja suspensa. Fale com o suporte.');
     }
+    checkAccount(req);
   });
 });
 

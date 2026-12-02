@@ -22,6 +22,8 @@ const schema = z.object({
   ACCESS_TOKEN_TTL: z.string().default('15m'),
   /** Admin da plataforma só usa o painel com 2FA ativo (verificado no servidor). */
   MFA_ADMIN_REQUIRED: bool.prefault('true'),
+  /** Emergência ("fui trancado para fora"): toda a defesa só observa e nenhum IP fica bloqueado. */
+  SECURITY_SAFE_MODE: bool.prefault('false'),
   REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().min(1).max(60).default(14),
 
   DATA_KEYS: z.string().min(10),

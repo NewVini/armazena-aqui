@@ -397,3 +397,54 @@ model StoreEntity {
   @@index([tenantId])
   @@map("store_entities")
 }
+
+/// Configuração de segurança versionada: cada mudança é uma linha nova (quem, quando, de onde, motivo).
+model SecurityConfig {
+  version     Int       @id @default(autoincrement())
+  baseVersion Int?
+  config      Json
+  authorId    String?
+  author      String
+  reason      String
+  ip          String?
+  activatedAt DateTime  @default(now())
+  revertAt    DateTime? // teste com reversão: sem confirmação até aqui, volta sozinha
+  confirmedAt DateTime?
+  revertedAt  DateTime?
+
+  @@map("security_configs")
+}
+
+/// Eventos do firewall e dos limites (amostrados; 90 dias). Caminho já mascarado, sem dados pessoais.
+model SecurityEvent {
+  id     BigInt   @id @default(autoincrement())
+  at     DateTime @default(now())
+  ip     String
+  family String
+  rule   String
+  mode   String // observe | block
+  method String
+  path   String
+  ua     String?
+  userId String?
+
+  @@index([at(sort: Desc)])
+  @@index([ip, at(sort: Desc)])
+  @@map("security_events")
+}
+
+/// Bloqueios de IP ou faixa (CIDR). until nulo = permanente. Lidos em memória a cada 5 s.
+model SecurityBlock {
+  id        String    @id @default(uuid()) @db.Uuid
+  target    String
+  reason    String
+  by        String
+  auto      Boolean   @default(false)
+  createdAt DateTime  @default(now())
+  until     DateTime?
+  removedAt DateTime?
+  removedBy String?
+
+  @@index([target, createdAt(sort: Desc)])
+  @@map("security_blocks")
+}

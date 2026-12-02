@@ -37,6 +37,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
   }, [qc]);
 
+  useEffect(() => {
+    const on = () => setUser((u) => (u ? { ...u, mfa: false, mfaRequired: true } : u));
+    window.addEventListener('cs-mfa-required', on);
+    return () => window.removeEventListener('cs-mfa-required', on);
+  }, []);
+
   const login = useCallback(async (email: string, password: string) => {
     const r = await api<AuthResult | MfaChallenge>('/api/auth/login', { body: { email, password }, auth: false });
     if ('ticket' in r) return r;

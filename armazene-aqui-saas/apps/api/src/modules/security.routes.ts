@@ -12,6 +12,7 @@ import { vault } from '../lib/vault.js';
 import { getObject } from '../lib/storage.js';
 import { audit } from '../lib/audit.js';
 import { badRequest, notFound } from '../lib/errors.js';
+import { isProtected } from '../security/engine.js';
 import { blockIp, brDay, counters, cutSessions, listBlocked, SEC, topLimitedIps, unblockIp, validIp } from '../lib/security.js';
 
 type Status = 'pass' | 'warn' | 'fail';
@@ -21,12 +22,12 @@ const TENANT_TABLES = ['branding', 'tenant_counters', 'users', 'sellers', 'price
 
 const GROUPS = {
   auth: ['auth.login', 'auth.login_failed', 'auth.account_locked', 'auth.refresh_reuse_detected', 'auth.password_changed', 'auth.mfa_failed', 'auth.mfa_enabled', 'auth.mfa_disabled', 'auth.mfa_reset', 'auth.mfa_recovery_used', 'auth.mfa_recovery_regenerated'],
-  defense: ['security.ip_auto_blocked', 'security.ip_blocked', 'security.ip_unblocked', 'security.sessions_revoked', 'security.signup_bot_blocked'],
+  defense: ['security.ip_auto_blocked', 'security.ip_blocked', 'security.ip_unblocked', 'security.sessions_revoked', 'security.signup_bot_blocked', 'security.config_changed', 'security.config_confirmed'],
   data: ['seller.pii_viewed', 'seller.document_viewed', 'contract.selfie_viewed', 'contract.pdf_downloaded', 'purchase.exported'],
   risk: ['contract.face_rejected', 'imei.blocked_detected'],
   admin: ['user.created', 'user.updated', 'tenant.created', 'tenant.updated', 'tenant.signup', 'platform.site_updated'],
 } as const;
-const HIGH = ['auth.refresh_reuse_detected', 'auth.account_locked', 'auth.mfa_disabled', 'auth.mfa_reset', 'security.ip_auto_blocked', 'imei.blocked_detected'];
+const HIGH = ['security.config_changed', 'auth.refresh_reuse_detected', 'auth.account_locked', 'auth.mfa_disabled', 'auth.mfa_reset', 'security.ip_auto_blocked', 'imei.blocked_detected'];
 const MEDIUM = ['auth.login_failed', 'auth.mfa_failed', 'auth.mfa_recovery_used', 'contract.face_rejected', 'security.ip_blocked', 'security.sessions_revoked', 'security.signup_bot_blocked', 'purchase.exported', 'user.updated', 'tenant.updated', 'platform.site_updated'];
 const ALL_ACTIONS = Object.values(GROUPS).flat();
 const severity = (a: string) => (HIGH.includes(a) ? 'high' : MEDIUM.includes(a) ? 'medium' : 'low');
@@ -296,6 +297,7 @@ const routes: FastifyPluginAsyncZod = async (app) => {
     async (req) => {
       const { ip, hours, reason } = req.body;
       if (!validIp(ip)) throw badRequest('IP inválido');
+      if (isProtected(ip)) throw badRequest('Esse IP está na lista de protegidos.');
       if (ip === req.ip) throw badRequest('Esse é o IP que você está usando agora. Bloquear trancaria você fora.');
       await blockIp(ip, hours * 3600, { reason, by: req.user.name, auto: false });
       await withSystem((tx) => audit(tx, { tenantId: null, actorType: 'USER', actorId: req.user.sub, action: 'security.ip_blocked', entity: 'ip', entityId: ip, ip: req.ip, meta: { hours, reason } }));

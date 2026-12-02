@@ -9,6 +9,7 @@ import { withSystem } from '../lib/db.js';
 import { randomToken, sha256Hex } from '../lib/crypto.js';
 import { badRequest, forbidden, tooMany, unauthorized } from '../lib/errors.js';
 import { redis } from '../lib/redis.js';
+import { mfaRequired as mfaRequiredFor } from '../security/engine.js';
 import { vault } from '../lib/vault.js';
 import { newRecoveryCodes, newTotpSecret, normRecovery, otpauthUri, verifyTotp } from '../lib/totp.js';
 import { audit } from '../lib/audit.js';
@@ -51,12 +52,11 @@ const ticketKey = (t: string) => `mfa:ticket:${sha256Hex(t)}`;
 const setupKey = (uid: string) => `mfa:setup:${uid}`;
 const totpAad = (u: { id: string; tenantId: string | null }) => [u.tenantId ?? 'platform', `user.totp:${u.id}`] as const;
 const rcHash = (uid: string, code: string) => vault.secretIndex(`rc:${uid}`, normRecovery(code));
-const mfaRequiredFor = (role: Role) => role === 'PLATFORM_ADMIN' && env.MFA_ADMIN_REQUIRED;
 
 type MfaUser = { id: string; tenantId: string | null; totpSecret: string | null; recoveryCodes: string[] };
 
 /** Confere o 2º fator: código do app (uma vez só por janela de 30 s) ou código de recuperação (uso único). */
-async function checkSecondFactor(user: MfaUser, raw: string): Promise<'totp' | 'recovery' | null> {
+export async function checkSecondFactor(user: MfaUser, raw: string): Promise<'totp' | 'recovery' | null> {
   if (!user.totpSecret) return null;
   const code = raw.replace(/\s/g, '');
   if (/^\d{6}$/.test(code)) {
@@ -268,7 +268,7 @@ const routes: FastifyPluginAsyncZod = async (app) => {
     { preHandler: app.authenticate, config: { rateLimit: { max: 5, timeWindow: '15 minutes' } }, schema: { body: z.object({ password: z.string().min(1).max(128), code: z.string().min(6).max(20) }) } },
     async (req, reply) => {
       const u = await withSystem((tx) => tx.user.findUniqueOrThrow({ where: { id: req.user.sub } }));
-      if (mfaRequiredFor(u.role)) throw forbidden('Para administradores da plataforma a verificação em duas etapas é obrigatória.');
+      if (mfaRequiredFor(u.role)) throw forbidden('Para o seu perfil a verificação em duas etapas é obrigatória.');
       if (!u.totpEnabledAt) throw badRequest('A verificação em duas etapas não está ativa.');
       if (!(await argon2.verify(u.passwordHash, req.body.password))) throw badRequest('Senha incorreta');
       if (!(await checkSecondFactor(u, req.body.code))) throw badRequest('Código inválido ou já usado.');

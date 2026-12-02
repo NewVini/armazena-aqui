@@ -3,7 +3,7 @@
 #
 #   bash deploy/deploy.sh            # envia o código, recompila e sobe (sem perder dados)
 #   bash deploy/deploy.sh --seed     # primeiro deploy: cria os dados de demonstração e mostra as senhas
-#   bash deploy/deploy.sh --check    # só roda a bateria de segurança contra a VPS
+#   bash deploy/deploy.sh --check    # só a checagem leve de produção (não ataca)
 #
 # Variáveis: DEPLOY_HOST (root@IP), DOMAIN (contratosalvo.com), DEPLOY_DIR (/opt/contrato-salvo).
 # Para a bateria de segurança rodar no fim, exporte ADMIN_EMAIL/ADMIN_PASS, OWNER_EMAIL/OWNER_PASS, ATT_EMAIL/ATT_PASS.
@@ -32,12 +32,8 @@ ssh_() { ssh -o BatchMode=yes -o ConnectTimeout=15 -o StrictHostKeyChecking=acce
 step() { printf '\n\033[1m▸ %s\033[0m\n' "$*"; }
 
 run_check() {
-  if [ -z "${ADMIN_EMAIL:-}" ]; then
-    echo "Bateria de segurança: exporte ADMIN_EMAIL/ADMIN_PASS, OWNER_EMAIL/OWNER_PASS e ATT_EMAIL/ATT_PASS para rodar."
-    return 0
-  fi
-  step "Bateria de segurança contra https://$DOMAIN"
-  BASE="https://$DOMAIN" SEC_SSH="$HOST" SEC_OUT=".local/security-report-vps" node scripts/security-tests.mjs
+  # Produção: só leitura. A bateria de ataques roda em ambiente local ou de homologação.
+  BASE="https://$DOMAIN" node scripts/prod-check.mjs
 }
 
 step "Conferindo acesso SSH a $HOST"

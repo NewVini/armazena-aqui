@@ -7,9 +7,17 @@ import { audit } from '../lib/audit.js';
 import { sanitizeLogo } from '../lib/image.js';
 import { getObject, keys, putObject } from '../lib/storage.js';
 import { cached, invalidate } from '../lib/redis.js';
+import { storeDocument } from '../lib/document.js';
 
 const hex = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Cor no formato #RRGGBB');
-const cnpj = z.string().regex(/^\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}$/, 'CNPJ no formato 00.000.000/0000-00');
+const cnpj = storeDocument;
+const entityBody = z.object({
+  legalName: z.string().trim().min(3, 'Informe a razão social ou o nome').max(160),
+  document: storeDocument,
+  address: z.string().trim().min(5, 'Informe o endereço').max(200),
+  city: z.string().trim().min(2, 'Informe a cidade').max(80),
+});
+const MAX_ENTITIES = 10;
 
 const routes: FastifyPluginAsyncZod = async (app) => {
   /** Logo é público (aparece na tela de assinatura do cliente). Cache de 1h. */
@@ -26,13 +34,15 @@ const routes: FastifyPluginAsyncZod = async (app) => {
   app.get('/', { preHandler: app.authenticate }, async (req) => {
     const tid = tenantOf(req);
     return withTenant(tid, async (tx) => {
-      const [t, b] = await Promise.all([
+      const [t, b, entities] = await Promise.all([
         tx.tenant.findUniqueOrThrow({ where: { id: tid }, select: { name: true, legalName: true, cnpj: true, address: true, city: true, plan: true, requireSellerDocument: true } }),
         tx.branding.findUnique({ where: { tenantId: tid } }),
+        tx.storeEntity.findMany({ where: { tenantId: tid }, orderBy: { createdAt: 'asc' }, select: { id: true, legalName: true, document: true, address: true, city: true } }),
       ]);
       const { requireSellerDocument, ...company } = t;
       return {
         company,
+        entities,
         settings: { requireSellerDocument },
         displayName: b?.displayName ?? t.name,
         primaryColor: b?.primaryColor ?? '#FF7A00',
@@ -94,6 +104,37 @@ const routes: FastifyPluginAsyncZod = async (app) => {
     await withTenant(tid, (tx) => tx.branding.update({ where: { tenantId: tid }, data: { logoKey: null } }));
     await invalidate(`branding:logo:${tid}`);
     return { ok: true };
+  });
+
+  /* ---------- Outras empresas da loja (CNPJ ou CPF) que podem constar como compradora ---------- */
+  app.post('/entities', { preHandler: [app.authenticate, requireRole('MANAGER')], schema: { body: entityBody } }, async (req) => {
+    const tid = tenantOf(req);
+    return withTenant(tid, async (tx) => {
+      if ((await tx.storeEntity.count({ where: { tenantId: tid } })) >= MAX_ENTITIES) throw badRequest(`Limite de ${MAX_ENTITIES} empresas por loja`);
+      const e = await tx.storeEntity.create({ data: { tenantId: tid, ...req.body }, select: { id: true, legalName: true, document: true, address: true, city: true } });
+      await audit(tx, { tenantId: tid, actorType: 'USER', actorId: req.user.sub, action: 'store_entity.created', entity: 'store_entity', entityId: e.id, ip: req.ip });
+      return e;
+    });
+  });
+
+  app.patch('/entities/:id', { preHandler: [app.authenticate, requireRole('MANAGER')], schema: { params: z.object({ id: z.string().uuid() }), body: entityBody } }, async (req) => {
+    const tid = tenantOf(req);
+    return withTenant(tid, async (tx) => {
+      const r = await tx.storeEntity.updateMany({ where: { id: req.params.id, tenantId: tid }, data: req.body });
+      if (!r.count) throw notFound('Empresa não encontrada');
+      await audit(tx, { tenantId: tid, actorType: 'USER', actorId: req.user.sub, action: 'store_entity.updated', entity: 'store_entity', entityId: req.params.id, ip: req.ip });
+      return { ok: true };
+    });
+  });
+
+  app.delete('/entities/:id', { preHandler: [app.authenticate, requireRole('MANAGER')], schema: { params: z.object({ id: z.string().uuid() }) } }, async (req) => {
+    const tid = tenantOf(req);
+    return withTenant(tid, async (tx) => {
+      const r = await tx.storeEntity.deleteMany({ where: { id: req.params.id, tenantId: tid } });
+      if (!r.count) throw notFound('Empresa não encontrada');
+      await audit(tx, { tenantId: tid, actorType: 'USER', actorId: req.user.sub, action: 'store_entity.removed', entity: 'store_entity', entityId: req.params.id, ip: req.ip });
+      return { ok: true };
+    });
   });
 };
 

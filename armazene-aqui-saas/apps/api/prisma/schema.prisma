@@ -113,6 +113,7 @@ model Tenant {
   imeiChecks  ImeiCheck[]
   prices      PriceEntry[]
   documents   SellerDocument[]
+  entities    StoreEntity[]
 
   @@map("tenants")
 }
@@ -252,6 +253,7 @@ model Purchase {
   accessories   Json
   notes         String?
   price         Decimal         @db.Decimal(10, 2)
+  entityId      String?         @db.Uuid // empresa da loja que comprou (nulo = dados principais da loja)
   paymentMethod PaymentMethod   // forma principal (a primeira da lista)
   payments      Json?           // [{ method, amount, label? }] quando há mais de uma forma
   status        PurchaseStatus  @default(AWAITING_SIGNATURE)
@@ -372,4 +374,21 @@ model SellerDocument {
   @@index([tenantId, sellerId])
   @@index([tenantId, createdAt])
   @@map("seller_documents")
+}
+
+/// Outras empresas da loja (CNPJ) ou pessoa física (CPF) que podem constar como compradora no contrato.
+/// Os dados principais continuam na própria loja (Tenant).
+model StoreEntity {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  legalName String
+  document  String // CPF ou CNPJ formatado
+  address   String
+  city      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([tenantId])
+  @@map("store_entities")
 }

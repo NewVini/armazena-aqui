@@ -9,7 +9,7 @@ interface TplItem { id: string; name: string; isDefault: boolean; version: numbe
 interface Tpl { id: string; name: string; body: string; isDefault: boolean; version: number }
 
 const SAMPLE: Record<string, string> = {
-  numero_contrato: 'AQ-2026-00123', data: '28 de novembro de 2026', loja_razao: 'Sua Loja Ltda.', loja_cnpj: '00.000.000/0001-00', loja_endereco: 'Av. Exemplo, 100', loja_cidade: 'Fortaleza/CE',
+  numero_contrato: 'AQ-2026-00123', data: '28 de novembro de 2026', loja_razao: 'Sua Loja Ltda.', loja_documento: 'CNPJ sob o nº 00.000.000/0001-00', loja_cnpj: '00.000.000/0001-00', loja_endereco: 'Av. Exemplo, 100', loja_cidade: 'Fortaleza/CE',
   vendedor_nome: 'Maria da Silva', vendedor_cpf: '529.982.247-25', vendedor_rg: '2009123456', vendedor_endereco: 'Rua Exemplo, 50, Fortaleza/CE', vendedor_telefone: '(85) 98765-4321', vendedor_email: 'maria@email.com',
   aparelho_modelo: 'iPhone 14 Pro', aparelho_capacidade: '256 GB', aparelho_cor: 'Roxo-profundo', aparelho_imei: '352714000123458', aparelho_bateria: '89%', aparelho_condicao: 'Bom',
   aparelho_acessorios: 'cabo', valor: 'R$ 3.400,00', forma_pagamento: 'Pix', status_imei: 'sem restrição', protocolo_consulta: 'ANT-2026-0001234',

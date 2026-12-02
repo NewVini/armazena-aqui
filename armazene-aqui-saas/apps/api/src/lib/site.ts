@@ -75,15 +75,4 @@ export async function saveSite(site: Site) {
 
 export const planPrice = (site: Site, id: (typeof PLAN_IDS)[number]) => site.plans.find((p) => p.id === id)?.price ?? 0;
 
-/** CNPJ com dígitos verificadores válidos. */
-export function isValidCnpj(raw: string) {
-  const d = raw.replace(/\D/g, '');
-  if (d.length !== 14 || /^(\d)\1+$/.test(d)) return false;
-  const calc = (len: number) => {
-    const w = len === 12 ? [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2] : [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2];
-    const s = w.reduce((a, x, i) => a + x * Number(d[i]), 0) % 11;
-    return s < 2 ? 0 : 11 - s;
-  };
-  return calc(12) === Number(d[12]) && calc(13) === Number(d[13]);
-}
-export const formatCnpj = (raw: string) => raw.replace(/\D/g, '').replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5');
+export { isValidCnpj, formatCnpj } from './document.js';

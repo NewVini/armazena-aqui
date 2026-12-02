@@ -17,7 +17,7 @@ import { blockIp, brDay, counters, cutSessions, listBlocked, SEC, topLimitedIps,
 type Status = 'pass' | 'warn' | 'fail';
 interface Check { id: string; group: string; label: string; status: Status; detail: string }
 
-const TENANT_TABLES = ['branding', 'tenant_counters', 'users', 'sellers', 'price_entries', 'imei_checks', 'purchases', 'contract_templates', 'contracts', 'audit_logs', 'seller_documents', 'tenants'];
+const TENANT_TABLES = ['branding', 'tenant_counters', 'users', 'sellers', 'price_entries', 'imei_checks', 'purchases', 'contract_templates', 'contracts', 'audit_logs', 'seller_documents', 'store_entities', 'tenants'];
 
 const GROUPS = {
   auth: ['auth.login', 'auth.login_failed', 'auth.account_locked', 'auth.refresh_reuse_detected', 'auth.password_changed'],

@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { QRCodeSVG } from 'qrcode.react';
 import { api, ApiError } from '../lib/api';
 import { useBranding } from '../lib/branding';
-import { brl, CONDITION_LABEL, digits, fDateTime, isValidCpf, linkedAccount, maskCep, maskCpf, maskPhone, parseStorage, PAYMENT_LABEL, paymentsText, storage, type PaymentLine } from '../lib/format';
+import { brl, CONDITION_LABEL, digits, documentPhrase, fDateTime, isValidCpf, linkedAccount, maskCep, maskCpf, maskPhone, parseStorage, PAYMENT_LABEL, paymentsText, storage, type PaymentLine } from '../lib/format';
 import { Icon } from '../components/Icon';
 import { ImeiVerify, type ImeiResult } from '../components/ImeiVerify';
 import { SellerDocumentsInput, type ArchivedDoc, type UploadedDoc } from '../components/SellerDocuments';
@@ -30,6 +30,7 @@ interface Draft {
   payments: PaymentLine[];
   seller: { cpf: string; name: string; rg: string; phone: string; email: string; cep: string; address: string; city: string };
   documents: UploadedDoc[]; archivedDocs: ArchivedDoc[];
+  entityId: string;
   templateId: string; customText: string | null;
 }
 
@@ -62,7 +63,7 @@ function preview(body: string, d: Draft, company: { legalName: string; cnpj: str
   const acc = [d.accessories.box && 'caixa original', d.accessories.cable && 'cabo', d.accessories.invoice && 'nota fiscal'].filter(Boolean).join(', ') || 'nenhum acessório';
   const ctx: Record<string, string> = {
     numero_contrato: '(gerado ao enviar)', data: new Date().toLocaleDateString('pt-BR', { day: 'numeric', month: 'long', year: 'numeric' }),
-    loja_razao: company.legalName, loja_cnpj: company.cnpj, loja_endereco: company.address, loja_cidade: company.city,
+    loja_razao: company.legalName, loja_cnpj: company.cnpj, loja_documento: documentPhrase(company.cnpj), loja_endereco: company.address, loja_cidade: company.city,
     vendedor_nome: d.seller.name, vendedor_cpf: maskCpf(d.seller.cpf), vendedor_rg: d.seller.rg, vendedor_endereco: [d.seller.address, d.seller.city].filter(Boolean).join(', '),
     vendedor_telefone: d.seller.phone, vendedor_email: d.seller.email,
     aparelho_marca: d.brand, aparelho_modelo: d.model, conta_vinculada: linkedAccount(d.brand),
@@ -77,7 +78,7 @@ const emptyDraft = (): Draft => ({
   imei: '', check: null, brand: 'Apple', model: '', storageText: '', color: '', batteryHealth: 88, condition: 'B',
   accessories: { box: false, cable: true, invoice: false }, notes: '', price: 0, priceTouched: false,
   payments: [{ method: 'PIX', amount: 0 }],
-  seller: { cpf: '', name: '', rg: '', phone: '', email: '', cep: '', address: '', city: '' }, documents: [], archivedDocs: [], templateId: '', customText: null,
+  seller: { cpf: '', name: '', rg: '', phone: '', email: '', cep: '', address: '', city: '' }, documents: [], archivedDocs: [], entityId: '', templateId: '', customText: null,
 });
 
 export default function NewPurchase() {
@@ -343,12 +344,14 @@ function StepSeller({ d, set, onBack, onNext }: { d: Draft; set: (p: Partial<Dra
 function StepContract({ d, set, onBack, onCreated }: { d: Draft; set: (p: Partial<Draft>) => void; onBack: () => void; onCreated: (r: CreateResult) => void }) {
   const toast = useToast();
   const qc = useQueryClient();
-  const { company } = useBranding();
+  const { company, entities = [] } = useBranding();
   const [editing, setEditing] = useState(false);
+  const chosen = entities.find((e) => e.id === d.entityId);
+  const buyer = chosen ? { legalName: chosen.legalName, cnpj: chosen.document, address: chosen.address, city: chosen.city } : company;
   const list = useQuery({ queryKey: ['templates'], queryFn: () => api<Array<{ id: string; name: string; isDefault: boolean }>>('/api/templates') });
   const templateId = d.templateId || list.data?.find((t) => t.isDefault)?.id || list.data?.[0]?.id || '';
   const tpl = useQuery({ queryKey: ['template', templateId], queryFn: () => api<{ body: string }>(`/api/templates/${templateId}`), enabled: !!templateId });
-  const text = useMemo(() => d.customText ?? (tpl.data ? preview(tpl.data.body, d, company) : ''), [d, tpl.data, company]);
+  const text = useMemo(() => d.customText ?? (tpl.data ? preview(tpl.data.body, d, buyer) : ''), [d, tpl.data, buyer]);
 
   const create = useMutation({
     mutationFn: () =>
@@ -362,6 +365,7 @@ function StepContract({ d, set, onBack, onCreated }: { d: Draft; set: (p: Partia
           templateId,
           customText: d.customText ?? undefined,
           documentIds: d.documents.length ? d.documents.map((x) => x.id) : undefined,
+          entityId: chosen ? chosen.id : undefined,
         },
       }),
     onSuccess: (r) => {
@@ -387,6 +391,12 @@ function StepContract({ d, set, onBack, onCreated }: { d: Draft; set: (p: Partia
         <SelectField label="Modelo" value={templateId} onChange={(e) => set({ templateId: e.target.value, customText: null })}>
           {list.data?.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
         </SelectField>
+        {entities.length > 0 && (
+          <SelectField label="Comprador no contrato" value={d.entityId} onChange={(e) => set({ entityId: e.target.value, customText: null })} hint="Qual CNPJ ou CPF da loja compra este aparelho.">
+            <option value="">{company.legalName} · {company.cnpj}</option>
+            {entities.map((e) => <option key={e.id} value={e.id}>{e.legalName} · {e.document}</option>)}
+          </SelectField>
+        )}
         <dl className="dl">
           <dt>Vendedor</dt><dd>{d.seller.name}</dd><dt>CPF</dt><dd>{d.seller.cpf}</dd><dt>Aparelho</dt><dd>{d.brand} {d.model}</dd><dt>Valor</dt><dd>{brl(d.price)}</dd>
         </dl>

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError } from '../../lib/api';
-import { brl, fDate, maskCnpj, maskPhone } from '../../lib/format';
+import { brl, fDate, maskDocument, maskPhone } from '../../lib/format';
 import { Alert, Badge, Button, Card, DataTable, Kpi, Modal, PageHead, SelectField, Spinner, TextField, copyText, useToast } from '../../components/ui';
 
 interface T { id: string; name: string; slug: string; city: string; contactPhone: string | null; source: string | null; subscriptionStatus: string | null; plan: 'ESSENCIAL' | 'PRO' | 'REDE'; status: string; createdAt: string; users: number; purchasesThisMonth: number; monthlyPrice: number }
@@ -85,7 +85,7 @@ function NewTenant({ onClose, onCreated }: { onClose: () => void; onCreated: (em
         <TextField label="Identificador" value={f.slug} onChange={(e) => up('slug', e.target.value)} hint="Letras minúsculas, números e hífen." />
         <SelectField label="Plano" value={f.plan} onChange={(e) => up('plan', e.target.value)}>{Object.entries(PLANS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</SelectField>
         <TextField label="Razão social" span value={f.legalName} onChange={(e) => up('legalName', e.target.value)} />
-        <TextField label="CNPJ" value={f.cnpj} onChange={(e) => up('cnpj', maskCnpj(e.target.value))} />
+        <TextField label="CPF ou CNPJ" value={f.cnpj} onChange={(e) => up('cnpj', maskDocument(e.target.value))} />
         <TextField label="Cidade/UF" value={f.city} onChange={(e) => up('city', e.target.value)} />
         <TextField label="Endereço" span value={f.address} onChange={(e) => up('address', e.target.value)} />
         <TextField label="Responsável" value={f.ownerName} onChange={(e) => up('ownerName', e.target.value)} />

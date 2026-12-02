@@ -11,7 +11,9 @@ export interface Branding {
   logoUrl: string | null;
   company: { name: string; legalName: string; cnpj: string; address: string; city: string; plan: string };
   settings: { requireSellerDocument: boolean };
+  entities: StoreEntity[];
 }
+export interface StoreEntity { id: string; legalName: string; document: string; address: string; city: string }
 
 const DEFAULT: Branding = {
   displayName: 'Contrato Salvo',
@@ -20,6 +22,7 @@ const DEFAULT: Branding = {
   logoUrl: null,
   company: { name: '', legalName: '', cnpj: '', address: '', city: '', plan: '' },
   settings: { requireSellerDocument: false },
+  entities: [],
 };
 
 const Ctx = createContext<Branding>(DEFAULT);

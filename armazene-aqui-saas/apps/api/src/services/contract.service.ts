@@ -1,6 +1,7 @@
 import PDFDocument from 'pdfkit';
 import type { Contract, Purchase, Seller, Tenant } from '@prisma/client';
 import { formatCpf } from '../lib/cpf.js';
+import { documentPhrase } from '../lib/document.js';
 import { CONDITIONS, storageLabel, type Condition } from '../lib/pricing.js';
 import { renderTemplate, type TemplateContext } from '../lib/template.js';
 import { vault } from '../lib/vault.js';
@@ -52,6 +53,7 @@ export function buildContext(
     data: date.toLocaleDateString('pt-BR', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'America/Fortaleza' }),
     loja_razao: tenant.legalName,
     loja_cnpj: tenant.cnpj,
+    loja_documento: documentPhrase(tenant.cnpj),
     loja_endereco: tenant.address,
     loja_cidade: tenant.city,
     vendedor_nome: seller.name,

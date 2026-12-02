@@ -88,3 +88,14 @@ test('Mercado Pago: assinatura do webhook confere e situação da loja', async (
   assert.equal(tenantStatusFor('cancelled', 'TRIAL'), null);
   assert.equal(tenantStatusFor('pending', 'TRIAL'), null);
 });
+
+test('Loja: aceita CPF ou CNPJ válidos e escreve o tipo certo no contrato', async () => {
+  const { parseStoreDocument, documentPhrase } = await import('../src/lib/document.ts');
+  assert.deepEqual(parseStoreDocument('52998224725'), { kind: 'CPF', value: '529.982.247-25' });
+  assert.deepEqual(parseStoreDocument('11.222.333/0001-81'), { kind: 'CNPJ', value: '11.222.333/0001-81' });
+  assert.equal(parseStoreDocument('111.111.111-11'), null);
+  assert.equal(parseStoreDocument('11.222.333/0001-80'), null);
+  assert.equal(parseStoreDocument('123'), null);
+  assert.equal(documentPhrase('529.982.247-25'), 'CPF sob o nº 529.982.247-25');
+  assert.equal(documentPhrase('11.222.333/0001-81'), 'CNPJ sob o nº 11.222.333/0001-81');
+});

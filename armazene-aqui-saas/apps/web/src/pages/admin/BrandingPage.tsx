@@ -2,8 +2,9 @@ import { useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { api, ApiError } from '../../lib/api';
 import { applyBrandColors, useBranding } from '../../lib/branding';
-import { initials, maskCnpj, onColor } from '../../lib/format';
-import { Badge, Button, Card, Field, PageHead, TextField, Toggle, useToast } from '../../components/ui';
+import { initials, maskDocument, onColor } from '../../lib/format';
+import { Badge, Button, Card, Confirm, Field, Modal, PageHead, TextField, Toggle, useToast } from '../../components/ui';
+import type { StoreEntity } from '../../lib/branding';
 
 const PRESETS: Array<[string, string]> = [['Laranja (padrão)', '#FF7A00'], ['Azul', '#2563EB'], ['Verde', '#0F8F4E'], ['Roxo', '#7C3AED'], ['Rosa', '#DB2777'], ['Grafite', '#27272A']];
 
@@ -74,10 +75,11 @@ export default function BrandingPage() {
           <h3 style={{ fontSize: 16, marginBottom: 12 }}>Dados da empresa (usados nos contratos)</h3>
           <div className="fgrid">
             <TextField label="Razão social" span value={form.company.legalName} onChange={(e) => co('legalName', e.target.value)} />
-            <TextField label="CNPJ" value={form.company.cnpj} onChange={(e) => co('cnpj', maskCnpj(e.target.value))} />
+            <TextField label="CPF ou CNPJ" value={form.company.cnpj} onChange={(e) => co('cnpj', maskDocument(e.target.value))} />
             <TextField label="Cidade/UF (foro)" value={form.company.city} onChange={(e) => co('city', e.target.value)} />
             <TextField label="Endereço" span value={form.company.address} onChange={(e) => co('address', e.target.value)} />
           </div>
+          <StoreEntities list={b.entities ?? []} principal={b.company.legalName} />
           <div className="sep" />
           <h3 style={{ fontSize: 16, marginBottom: 4 }}>Regras da compra</h3>
           <Toggle
@@ -99,5 +101,87 @@ export default function BrandingPage() {
         </Card>
       </div>
     </>
+  );
+}
+
+/** Outras empresas da loja (CNPJ) ou CPF que podem constar como compradora no contrato. */
+function StoreEntities({ list, principal }: { list: StoreEntity[]; principal: string }) {
+  const toast = useToast();
+  const qc = useQueryClient();
+  const [edit, setEdit] = useState<StoreEntity | 'new' | null>(null);
+  const [removing, setRemoving] = useState<StoreEntity | null>(null);
+  const refresh = () => qc.invalidateQueries({ queryKey: ['branding'] });
+  return (
+    <>
+      <div className="sep" />
+      <div className="row" style={{ justifyContent: 'space-between' }}>
+        <div>
+          <h3 style={{ fontSize: 16 }}>Outras empresas da loja</h3>
+          <p className="hint" style={{ margin: '2px 0 0' }}>Mais de um CNPJ, ou compra em nome de pessoa física (CPF). Na hora do contrato, o atendente escolhe qual consta como comprador.</p>
+        </div>
+        <Button size="sm" icon="plus" onClick={() => setEdit('new')}>Adicionar CNPJ ou CPF</Button>
+      </div>
+      {list.length > 0 && (
+        <div className="list" style={{ marginTop: 8 }}>
+          <div className="li"><div className="tx"><b>{principal || 'Dados principais'}</b><span className="t2">Principal (acima) · usado quando nenhuma outra é escolhida</span></div><Badge tone="brand">Principal</Badge></div>
+          {list.map((e) => (
+            <div className="li" key={e.id}>
+              <div className="tx"><b>{e.legalName}</b><span className="t2">{e.document.replace(/\D/g, '').length === 11 ? 'CPF' : 'CNPJ'} {e.document} · {e.city}</span></div>
+              <Button size="sm" icon="edit" onClick={() => setEdit(e)}>Editar</Button>
+              <Button size="sm" variant="ghost" icon="x" aria-label={`Remover ${e.legalName}`} onClick={() => setRemoving(e)} />
+            </div>
+          ))}
+        </div>
+      )}
+      {edit && <EntityModal entity={edit === 'new' ? null : edit} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); void refresh(); }} />}
+      {removing && (
+        <Confirm
+          title="Remover empresa"
+          danger
+          confirmLabel="Remover"
+          message={`${removing.legalName} deixa de aparecer como opção de comprador. Contratos já gerados não mudam.`}
+          onClose={() => setRemoving(null)}
+          onConfirm={async () => {
+            try {
+              await api(`/api/branding/entities/${removing.id}`, { method: 'DELETE' });
+              toast('Empresa removida');
+              await refresh();
+            } catch (e) {
+              toast(e instanceof ApiError ? e.message : 'Erro ao remover', true);
+            }
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+function EntityModal({ entity, onClose, onSaved }: { entity: StoreEntity | null; onClose: () => void; onSaved: () => void }) {
+  const toast = useToast();
+  const [f, setF] = useState({ legalName: entity?.legalName ?? '', document: entity?.document ?? '', address: entity?.address ?? '', city: entity?.city ?? '' });
+  const [busy, setBusy] = useState(false);
+  const isCpf = f.document.replace(/\D/g, '').length <= 11;
+  const submit = async () => {
+    setBusy(true);
+    try {
+      if (entity) await api(`/api/branding/entities/${entity.id}`, { method: 'PATCH', body: f });
+      else await api('/api/branding/entities', { body: f });
+      toast(entity ? 'Empresa atualizada' : 'Empresa adicionada');
+      onSaved();
+    } catch (e) {
+      toast(e instanceof ApiError ? (e.details ? 'Confira os dados: CPF ou CNPJ inválido ou campo vazio.' : e.message) : 'Erro ao salvar', true);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal title={entity ? 'Editar empresa' : 'Adicionar CNPJ ou CPF'} onClose={onClose} footer={<><Button onClick={onClose}>Cancelar</Button><Button variant="primary" loading={busy} onClick={submit}>Salvar</Button></>}>
+      <div className="fgrid">
+        <TextField label="CPF ou CNPJ" inputMode="numeric" value={f.document} onChange={(e) => setF({ ...f, document: maskDocument(e.target.value) })} />
+        <TextField label={isCpf ? 'Nome completo' : 'Razão social'} value={f.legalName} maxLength={160} onChange={(e) => setF({ ...f, legalName: e.target.value })} />
+        <TextField label="Endereço" span value={f.address} maxLength={200} onChange={(e) => setF({ ...f, address: e.target.value })} />
+        <TextField label="Cidade/UF" value={f.city} maxLength={80} onChange={(e) => setF({ ...f, city: e.target.value })} />
+      </div>
+    </Modal>
   );
 }

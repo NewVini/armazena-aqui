@@ -5,7 +5,7 @@ import '../../styles/landing.css';
 import '../../styles/landing-motion.css';
 import { api, ApiError } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
-import { brl, digits, isValidCnpj, maskCnpj, maskPhone, onColor } from '../../lib/format';
+import { brl, digits, isValidDocument, maskDocument, maskPhone, onColor } from '../../lib/format';
 import { Icon, type IconName } from '../../components/Icon';
 import { HowItWorks } from './HowItWorks';
 import { Orbs } from './Orbs';
@@ -450,7 +450,7 @@ function SignupCard({ site, loaded, plan, setPlan }: { site: Site; loaded: boole
   const check2 = () => {
     const e: typeof errors = {};
     if (f.storeName.trim().length < 3) e.storeName = 'Informe o nome da loja';
-    if (!isValidCnpj(f.cnpj)) e.cnpj = 'CNPJ inválido';
+    if (!isValidDocument(f.cnpj)) e.cnpj = 'CPF ou CNPJ inválido';
     if (f.city.trim().length < 2) e.city = 'Informe a cidade';
     setErrors(e);
     return !Object.keys(e).length;
@@ -486,7 +486,7 @@ function SignupCard({ site, loaded, plan, setPlan }: { site: Site; loaded: boole
   const field = (k: keyof typeof f, label: string, props: InputHTMLAttributes<HTMLInputElement> = {}) => (
     <div className={`lp-f${props.className ? ` ${props.className}` : ''}`}>
       <label htmlFor={`su-${k}`}>{label}</label>
-      <input id={`su-${k}`} value={f[k]} aria-invalid={!!errors[k] || undefined} aria-describedby={errors[k] ? `su-${k}-e` : undefined} {...props} className={undefined} onChange={(e) => up(k, k === 'cnpj' ? maskCnpj(e.target.value) : k === 'phone' ? maskPhone(e.target.value) : e.target.value)} />
+      <input id={`su-${k}`} value={f[k]} aria-invalid={!!errors[k] || undefined} aria-describedby={errors[k] ? `su-${k}-e` : undefined} {...props} className={undefined} onChange={(e) => up(k, k === 'cnpj' ? maskDocument(e.target.value) : k === 'phone' ? maskPhone(e.target.value) : e.target.value)} />
       {errors[k] && <span className="lp-err" id={`su-${k}-e`}>{errors[k]}</span>}
     </div>
   );
@@ -516,7 +516,7 @@ function SignupCard({ site, loaded, plan, setPlan }: { site: Site; loaded: boole
       ) : (
         <div className="lp-fields">
           {field('storeName', 'Nome da loja', { autoComplete: 'organization', placeholder: 'Ex.: iPoint Seminovos', className: 'span' })}
-          {field('cnpj', 'CNPJ', { inputMode: 'numeric', placeholder: '00.000.000/0000-00' })}
+          {field('cnpj', 'CPF ou CNPJ', { inputMode: 'numeric', placeholder: 'Só os números' })}
           {field('city', 'Cidade/UF', { autoComplete: 'address-level2', placeholder: 'Fortaleza/CE' })}
           {site.showPricing && site.plans.length > 1 && (
             <fieldset className="lp-plan-pick span">

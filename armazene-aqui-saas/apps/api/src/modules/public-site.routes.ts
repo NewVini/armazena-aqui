@@ -9,7 +9,8 @@ import argon2 from 'argon2';
 import { withSystem } from '../lib/db.js';
 import { audit } from '../lib/audit.js';
 import { badRequest, conflict, forbidden } from '../lib/errors.js';
-import { formatCnpj, getSite, isValidCnpj, PLAN_IDS } from '../lib/site.js';
+import { getSite, PLAN_IDS } from '../lib/site.js';
+import { parseStoreDocument } from '../lib/document.js';
 import { ARGON, passwordSchema } from './auth.routes.js';
 import { createTenantWithOwner, uniqueSlug } from '../services/tenant.service.js';
 
@@ -48,7 +49,8 @@ const routes: FastifyPluginAsyncZod = async (app) => {
         await withSystem((tx) => audit(tx, { tenantId: null, actorType: 'SYSTEM', action: 'security.signup_bot_blocked', entity: 'signup', ip: req.ip, meta: { honeypot: !!b.website, elapsedMs: b.elapsedMs ?? null } }));
         return reply.status(202).send({ ok: true });
       }
-      if (!isValidCnpj(b.cnpj)) throw badRequest('CNPJ inválido. Confira os números.');
+      const doc = parseStoreDocument(b.cnpj);
+      if (!doc) throw badRequest('CPF ou CNPJ inválido. Confira os números.');
       const phone = b.phone.replace(/\D/g, '');
       if (phone.length < 10 || phone.length > 13) throw badRequest('WhatsApp inválido. Use DDD e número.');
       const email = b.email.toLowerCase();
@@ -61,7 +63,7 @@ const routes: FastifyPluginAsyncZod = async (app) => {
           name: b.storeName,
           slug: await uniqueSlug(tx, b.storeName),
           legalName: b.storeName,
-          cnpj: formatCnpj(b.cnpj),
+          cnpj: doc.value,
           address: '',
           city: b.city,
           plan,

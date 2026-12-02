@@ -11,7 +11,7 @@ DECLARE t text;
 BEGIN
   FOREACH t IN ARRAY ARRAY[
     'branding','tenant_counters','users','sellers','price_entries',
-    'imei_checks','purchases','contract_templates','contracts','audit_logs','seller_documents'
+    'imei_checks','purchases','contract_templates','contracts','audit_logs','seller_documents','store_entities'
   ] LOOP
     EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t);
     EXECUTE format('ALTER TABLE %I FORCE ROW LEVEL SECURITY', t);

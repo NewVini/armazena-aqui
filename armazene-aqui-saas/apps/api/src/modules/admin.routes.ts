@@ -11,6 +11,7 @@ import { invalidate } from '../lib/redis.js';
 import { getSite, planPrice, saveSite, siteSchema } from '../lib/site.js';
 import { getSecret, integrationsSchema, integrationsView, saveIntegrations, SECRET_KEYS } from '../lib/platform.js';
 import { createTenantWithOwner, decContact } from '../services/tenant.service.js';
+import { storeDocument } from '../lib/document.js';
 import { ARGON } from './auth.routes.js';
 import { tempPassword } from './users.routes.js';
 import securityRoutes from './security.routes.js';
@@ -97,7 +98,7 @@ const routes: FastifyPluginAsyncZod = async (app) => {
           name: z.string().trim().min(3).max(120),
           slug: z.string().regex(/^[a-z0-9-]{3,40}$/),
           legalName: z.string().trim().min(3).max(160),
-          cnpj: z.string().regex(/^\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}$/),
+          cnpj: storeDocument,
           address: z.string().trim().min(5).max(200),
           city: z.string().trim().min(2).max(80),
           plan: z.enum(['ESSENCIAL', 'PRO', 'REDE']),

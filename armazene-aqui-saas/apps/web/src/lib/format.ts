@@ -107,3 +107,12 @@ export function isValidCnpj(raw: string) {
   };
   return calc(12) === Number(d[12]) && calc(13) === Number(d[13]);
 }
+
+/** CPF ou CNPJ conforme a quantidade de dígitos digitados. */
+export const maskDocument = (v: string) => (digits(v).length <= 11 ? maskCpf(v) : maskCnpj(v));
+export const isValidDocument = (v: string) => {
+  const d = digits(v);
+  return (d.length === 11 && isValidCpf(d)) || (d.length === 14 && isValidCnpj(d));
+};
+/** "CNPJ sob o nº ..." ou "CPF sob o nº ..." (mesma regra do contrato no servidor). */
+export const documentPhrase = (v: string) => (v ? `${digits(v).length === 11 ? 'CPF' : 'CNPJ'} sob o nº ${v}` : '');

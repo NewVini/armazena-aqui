@@ -50,6 +50,8 @@ const createSchema = z.object({
   customText: z.string().min(50).max(MAX_TEMPLATE_LENGTH).optional(),
   /** Fotos/PDF do RG ou CNH enviados na etapa "Vendedor" (ainda pendentes). */
   documentIds: z.array(z.string().uuid()).max(4).optional(),
+  /** Empresa da loja que consta como compradora (vazio = dados principais da loja). */
+  entityId: z.string().uuid().optional(),
 });
 
 const listQuery = z.object({
@@ -111,6 +113,9 @@ const routes: FastifyPluginAsyncZod = async (app) => {
       if (dup) throw conflict(`Este IMEI já está no estoque (compra AQ${dup.code})`);
 
       const tenant = await tx.tenant.findUniqueOrThrow({ where: { id: tid } });
+      const entity = b.entityId ? await tx.storeEntity.findFirst({ where: { id: b.entityId, tenantId: tid } }) : null;
+      if (b.entityId && !entity) throw badRequest('Empresa compradora não encontrada');
+      const buyer = entity ? { legalName: entity.legalName, cnpj: entity.document, address: entity.address, city: entity.city } : tenant;
       const cpfHash = vault.cpfIndex(tid, cpf);
       const sellerData = {
         name: b.seller.name,
@@ -163,6 +168,7 @@ const routes: FastifyPluginAsyncZod = async (app) => {
           sellerId: seller.id,
           userId: req.user.sub,
           imeiCheckId: check.id,
+          entityId: entity?.id ?? null,
         },
       });
 
@@ -175,7 +181,7 @@ const routes: FastifyPluginAsyncZod = async (app) => {
 
       const number = contractNumber(counter.contractSeq);
       const ctx = buildContext(
-        tenant,
+        buyer,
         purchase,
         { name: b.seller.name, cpf, rg: b.seller.rg ?? null, phone: b.seller.phone, email: b.seller.email || null, address: b.seller.address, city: b.seller.city },
         { status: check.status, protocol: check.protocol },

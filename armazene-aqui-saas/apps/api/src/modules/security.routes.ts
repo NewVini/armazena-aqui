@@ -17,12 +17,12 @@ import { blockIp, brDay, counters, cutSessions, listBlocked, SEC, topLimitedIps,
 type Status = 'pass' | 'warn' | 'fail';
 interface Check { id: string; group: string; label: string; status: Status; detail: string }
 
-const TENANT_TABLES = ['branding', 'tenant_counters', 'users', 'sellers', 'price_entries', 'imei_checks', 'purchases', 'contract_templates', 'contracts', 'audit_logs', 'tenants'];
+const TENANT_TABLES = ['branding', 'tenant_counters', 'users', 'sellers', 'price_entries', 'imei_checks', 'purchases', 'contract_templates', 'contracts', 'audit_logs', 'seller_documents', 'tenants'];
 
 const GROUPS = {
   auth: ['auth.login', 'auth.login_failed', 'auth.account_locked', 'auth.refresh_reuse_detected', 'auth.password_changed'],
   defense: ['security.ip_auto_blocked', 'security.ip_blocked', 'security.ip_unblocked', 'security.sessions_revoked', 'security.signup_bot_blocked'],
-  data: ['seller.pii_viewed', 'contract.selfie_viewed', 'contract.pdf_downloaded', 'purchase.exported'],
+  data: ['seller.pii_viewed', 'seller.document_viewed', 'contract.selfie_viewed', 'contract.pdf_downloaded', 'purchase.exported'],
   risk: ['contract.face_rejected', 'imei.blocked_detected'],
   admin: ['user.created', 'user.updated', 'tenant.created', 'tenant.updated', 'tenant.signup', 'platform.site_updated'],
 } as const;
@@ -33,7 +33,7 @@ const severity = (a: string) => (HIGH.includes(a) ? 'high' : MEDIUM.includes(a) 
 
 /** Formato do texto cifrado: versão.iv(96 bits).tag(128 bits).dados, em base64url. */
 const CIPHER_RE = '^[A-Za-z0-9]{1,8}[.][A-Za-z0-9_-]{16}[.][A-Za-z0-9_-]{22}[.][A-Za-z0-9_-]*$';
-const IMAGE_MAGIC = [Buffer.from([0xff, 0xd8, 0xff]), Buffer.from([0x89, 0x50, 0x4e, 0x47]), Buffer.from('RIFF')];
+const IMAGE_MAGIC = [Buffer.from([0xff, 0xd8, 0xff]), Buffer.from([0x89, 0x50, 0x4e, 0x47]), Buffer.from('RIFF'), Buffer.from('%PDF')];
 
 const routes: FastifyPluginAsyncZod = async (app) => {
   app.get('/overview', { schema: { querystring: z.object({ days: z.coerce.number().int().refine((d) => [1, 7, 30].includes(d)).default(7) }) } }, async (req) => {
@@ -42,7 +42,7 @@ const routes: FastifyPluginAsyncZod = async (app) => {
     const now = new Date();
 
     const db = await withSystem(async (tx) => {
-      const [byAction, series, failIps, targeted, unknownEmail, sessionsAgg, sessionTop, rls, policies, roles, auditPriv, enc, hashes, tempPw, admins, unsealed, selfies] = await Promise.all([
+      const [byAction, series, failIps, targeted, unknownEmail, sessionsAgg, sessionTop, rls, policies, roles, auditPriv, enc, hashes, tempPw, admins, unsealed, selfies, docs] = await Promise.all([
         tx.auditLog.groupBy({ by: ['action'], where: { createdAt: { gte: since }, action: { in: [...ALL_ACTIONS] } }, _count: { _all: true } }),
         tx.$queryRaw<Array<{ day: string; action: string; n: number }>>`
           SELECT to_char("createdAt" - interval '3 hours', 'YYYY-MM-DD') AS day, action, count(*)::int AS n
@@ -71,6 +71,7 @@ const routes: FastifyPluginAsyncZod = async (app) => {
             UNION ALL SELECT 'Vendedor · e-mail', "emailEnc" FROM sellers WHERE "emailEnc" IS NOT NULL
             UNION ALL SELECT 'Vendedor · endereço', "addressEnc" FROM sellers
             UNION ALL SELECT 'Contrato · texto', "textEnc" FROM contracts
+            UNION ALL SELECT 'Loja · WhatsApp do responsável', "contactPhone" FROM tenants WHERE "contactPhone" IS NOT NULL
           ) x GROUP BY 1, 2 ORDER BY 1, 2`,
         tx.$queryRaw<Array<{ pw: number; cpf: number; rt: number; sign: number; sha: number }>>`
           SELECT
@@ -83,6 +84,7 @@ const routes: FastifyPluginAsyncZod = async (app) => {
         tx.user.count({ where: { role: 'PLATFORM_ADMIN', active: true } }),
         tx.contract.count({ where: { status: 'SIGNED', evidenceSha256: null } }),
         tx.contract.findMany({ where: { selfieKey: { not: null } }, orderBy: { signedAt: 'desc' }, take: 3, select: { selfieKey: true } }),
+        tx.sellerDocument.findMany({ orderBy: { createdAt: 'desc' }, take: 3, select: { storageKey: true } }),
       ]);
       const ids = [...new Set([...targeted.map((t) => t.entityId!), ...sessionTop.map((s) => s.userId)])];
       const users = ids.length
@@ -91,7 +93,7 @@ const routes: FastifyPluginAsyncZod = async (app) => {
       const lastSeen = sessionTop.length
         ? await tx.refreshToken.findMany({ where: { userId: { in: sessionTop.map((s) => s.userId) }, revokedAt: null, expiresAt: { gt: now } }, orderBy: { createdAt: 'desc' }, distinct: ['userId'], select: { userId: true, ip: true, userAgent: true, createdAt: true } })
         : [];
-      return { byAction, series, failIps, targeted, unknownEmail, sessionsAgg: sessionsAgg[0] ?? { sessions: 0, users: 0 }, sessionTop, rls, policies, roles, auditPriv: auditPriv[0]?.mutable ?? true, enc, hashes: hashes[0]!, tempPw, admins, unsealed, selfies, users, lastSeen };
+      return { byAction, series, failIps, targeted, unknownEmail, sessionsAgg: sessionsAgg[0] ?? { sessions: 0, users: 0 }, sessionTop, rls, policies, roles, auditPriv: auditPriv[0]?.mutable ?? true, enc, hashes: hashes[0]!, tempPw, admins, unsealed, selfies: [...selfies.map((x) => x.selfieKey!), ...docs.map((x) => x.storageKey)], users, lastSeen };
     });
 
     const [ctr, limitedIps, blocked, redisOk] = await Promise.all([
@@ -106,7 +108,7 @@ const routes: FastifyPluginAsyncZod = async (app) => {
     let selfiePlain = 0;
     for (const s of db.selfies) {
       try {
-        const buf = await getObject(s.selfieKey!);
+        const buf = await getObject(s);
         selfieSampled++;
         const vlen = buf[0] ?? 0;
         const ver = buf.subarray(1, 1 + vlen).toString('utf8');
@@ -143,8 +145,8 @@ const routes: FastifyPluginAsyncZod = async (app) => {
       encBad ? `${encBad} de ${encTotal} valores fora do formato cifrado` : `${encTotal} valores conferidos, todos no formato cifrado com IV e tag de autenticação`);
     add('Criptografia', 'rotation', 'Chave de dados atual', encOld ? 'warn' : 'pass',
       encOld ? `${encOld} valores ainda com chave antiga: rode a recifragem` : `Chave ativa ${vault.activeKey}; ${vault.keyVersions.length} versão(ões) carregada(s)`);
-    add('Criptografia', 'selfie', 'Selfies cifradas no storage', selfiePlain ? 'fail' : selfieSampled ? 'pass' : 'warn',
-      selfiePlain ? `${selfiePlain} de ${selfieSampled} selfies da amostra estão legíveis` : selfieSampled ? `${selfieSampled} selfies mais recentes conferidas: nenhuma é imagem legível` : 'Nenhuma selfie para conferir ainda');
+    add('Criptografia', 'selfie', 'Selfies e documentos cifrados no storage', selfiePlain ? 'fail' : selfieSampled ? 'pass' : 'warn',
+      selfiePlain ? `${selfiePlain} de ${selfieSampled} selfies da amostra estão legíveis` : selfieSampled ? `${selfieSampled} arquivos mais recentes (selfies e documentos) conferidos: nenhum é legível` : 'Nenhuma selfie para conferir ainda');
     const h = db.hashes;
     add('Criptografia', 'hashes', 'Senhas, tokens e CPF só como hash', h.pw || h.cpf || h.rt || h.sign || h.sha ? 'fail' : 'pass',
       h.pw || h.cpf || h.rt || h.sign || h.sha

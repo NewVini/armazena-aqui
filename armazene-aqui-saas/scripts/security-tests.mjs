@@ -574,7 +574,7 @@ await test('Criptografia', 'Colunas sensíveis estão todas no formato cifrado',
   ok(scalar(`SELECT count(*) FROM contracts WHERE "textEnc" LIKE '% %' OR "textEnc" LIKE '%CONTRATO%'`) === '0', 'texto dos contratos não aparece legível (nenhum espaço ou palavra no conteúdo gravado)');
 });
 
-await test('Criptografia', 'Todas as selfies no storage estão cifradas', 'selfie recodificada e cifrada com AES-256-GCM antes de sair da API', async () => {
+await test('Criptografia', 'Todas as selfies e documentos no storage estão cifrados', 'arquivo recodificado e cifrado com AES-256-GCM antes de sair da API', async () => {
   const js = `
 import { ListObjectsV2Command, GetObjectCommand, S3Client } from '@aws-sdk/client-s3';
 const s3 = new S3Client({ region: process.env.S3_REGION ?? 'us-east-1', endpoint: process.env.S3_ENDPOINT, forcePathStyle: true, credentials: { accessKeyId: process.env.S3_ACCESS_KEY, secretAccessKey: process.env.S3_SECRET_KEY } });
@@ -583,10 +583,10 @@ let token, total = 0, image = 0, lowEntropy = 0, badHeader = 0;
 do {
   const page = await s3.send(new ListObjectsV2Command({ Bucket: B, Prefix: 'tenants/', ContinuationToken: token }));
   for (const o of page.Contents ?? []) {
-    if (!o.Key.includes('/selfies/')) continue;
+    if (!o.Key.includes('/selfies/') && !o.Key.includes('/documents/')) continue;
     total++;
     const buf = Buffer.from(await (await s3.send(new GetObjectCommand({ Bucket: B, Key: o.Key }))).Body.transformToByteArray());
-    if ((buf[0] === 0xff && buf[1] === 0xd8) || buf.subarray(1, 4).toString() === 'PNG' || buf.subarray(0, 4).toString() === 'RIFF') image++;
+    if ((buf[0] === 0xff && buf[1] === 0xd8) || buf.subarray(1, 4).toString() === 'PNG' || buf.subarray(0, 4).toString() === 'RIFF' || buf.subarray(0, 4).toString() === '%PDF') image++;
     const v = buf.subarray(1, 1 + buf[0]).toString();
     if (!/^[a-z0-9]{1,8}$/i.test(v)) badHeader++;
     const f = new Array(256).fill(0); for (const b of buf.subarray(1 + buf[0] + 28)) f[b]++;
@@ -602,7 +602,7 @@ console.log(JSON.stringify({ total, image, lowEntropy, badHeader }));`;
     note('nenhuma selfie no storage ainda');
     return SKIP;
   }
-  ok(j.image === 0, `${j.total} selfies lidas direto do storage: nenhuma é JPEG/PNG/WEBP legível`, `${j.image} de ${j.total} selfies estão legíveis`);
+  ok(j.image === 0, `${j.total} selfies e documentos lidos direto do storage: nenhum é JPEG/PNG/WEBP/PDF legível`, `${j.image} de ${j.total} arquivos estão legíveis`);
   ok(j.badHeader === 0, 'todas começam com o cabeçalho de versão da chave');
   ok(j.lowEntropy === 0, 'conteúdo indistinguível de ruído (entropia ≥ 7,5 bits/byte)', `${j.lowEntropy} com entropia baixa`);
 });

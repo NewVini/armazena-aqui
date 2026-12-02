@@ -72,6 +72,12 @@ enum PaymentMethod {
   OTHER
 }
 
+enum DocumentType {
+  RG
+  CNH
+  OTHER
+}
+
 enum ActorType {
   USER
   SIGNER
@@ -93,6 +99,7 @@ model Tenant {
   subscriptionId     String?     // assinatura no Mercado Pago (preapproval)
   subscriptionStatus String?     // pending | authorized | paused | cancelled
   subscriptionAt     DateTime?
+  requireSellerDocument Boolean  @default(false) // exige foto do RG ou da CNH do vendedor em toda compra
   source      String?            // "site" (autocadastro) ou "admin"
   createdAt   DateTime           @default(now())
   updatedAt   DateTime           @updatedAt
@@ -105,6 +112,7 @@ model Tenant {
   templates   ContractTemplate[]
   imeiChecks  ImeiCheck[]
   prices      PriceEntry[]
+  documents   SellerDocument[]
 
   @@map("tenants")
 }
@@ -187,6 +195,7 @@ model Seller {
   createdAt  DateTime   @default(now())
   updatedAt  DateTime   @updatedAt
   purchases  Purchase[]
+  documents  SellerDocument[]
 
   @@unique([tenantId, cpfHash])
   @@index([tenantId, name])
@@ -340,4 +349,27 @@ model PlatformSetting {
   updatedAt DateTime @updatedAt
 
   @@map("platform_settings")
+}
+
+/// Foto ou PDF do documento de identidade do vendedor (RG, CNH). Arquivo cifrado no storage (AES-256-GCM).
+/// Enviado antes de a compra existir (sellerId nulo) e vinculado ao vendedor e à compra quando ela é criada.
+model SellerDocument {
+  id           String       @id @default(uuid()) @db.Uuid
+  tenantId     String       @map("tenant_id") @db.Uuid
+  tenant       Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  sellerId     String?      @db.Uuid
+  seller       Seller?      @relation(fields: [sellerId], references: [id], onDelete: Cascade)
+  purchaseId   String?      @db.Uuid
+  type         DocumentType
+  side         String // FRONT | BACK | FULL
+  mime         String
+  size         Int
+  storageKey   String
+  sha256       String
+  uploadedById String       @db.Uuid
+  createdAt    DateTime     @default(now())
+
+  @@index([tenantId, sellerId])
+  @@index([tenantId, createdAt])
+  @@map("seller_documents")
 }

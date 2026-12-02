@@ -4,6 +4,33 @@ import { randomBytes } from 'node:crypto';
 import type { Tx } from '../lib/db.js';
 import { CATALOG } from '../lib/pricing.js';
 import { DEFAULT_TEMPLATE_BODY, DEFAULT_TEMPLATE_NAME } from '../lib/default-template.js';
+import { vault } from '../lib/vault.js';
+
+/** WhatsApp do responsável pela loja: dado pessoal, cifrado como os do vendedor (AES-256-GCM). */
+const CONTACT = ['platform', 'tenant.contactPhone'] as const;
+const CIPHER = /^[A-Za-z0-9]{1,8}\.[A-Za-z0-9_-]{16}\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]*$/;
+export const encContact = (phone: string) => vault.enc(CONTACT[0], CONTACT[1], phone);
+export function decContact(v: string | null): string | null {
+  if (!v) return null;
+  if (!CIPHER.test(v)) return v; // valor antigo, ainda sem cifra
+  try {
+    return vault.dec(CONTACT[0], CONTACT[1], v);
+  } catch {
+    return null;
+  }
+}
+/** Cifra telefones gravados antes desta proteção (roda na subida da API; idempotente). */
+export async function encryptLegacyContacts(tx: Tx) {
+  const rows = await tx.tenant.findMany({ where: { contactPhone: { not: null } }, select: { id: true, contactPhone: true } });
+  let n = 0;
+  for (const r of rows) {
+    if (r.contactPhone && !CIPHER.test(r.contactPhone)) {
+      await tx.tenant.update({ where: { id: r.id }, data: { contactPhone: encContact(r.contactPhone) } });
+      n++;
+    }
+  }
+  return n;
+}
 
 export interface NewTenant {
   name: string;
@@ -24,7 +51,7 @@ export function createTenantWithOwner(tx: Tx, t: NewTenant) {
   return tx.tenant.create({
     data: {
       name: t.name, slug: t.slug, legalName: t.legalName, cnpj: t.cnpj, address: t.address, city: t.city, plan: t.plan,
-      status: t.status, trialEndsAt: t.trialEndsAt, contactPhone: t.contactPhone ?? null, source: t.source,
+      status: t.status, trialEndsAt: t.trialEndsAt, contactPhone: t.contactPhone ? encContact(t.contactPhone) : null, source: t.source,
       branding: { create: { displayName: t.name } },
       counter: { create: {} },
       templates: { create: { name: DEFAULT_TEMPLATE_NAME, body: DEFAULT_TEMPLATE_BODY, isDefault: true } },

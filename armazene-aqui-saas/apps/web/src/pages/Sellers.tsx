@@ -4,6 +4,7 @@ import { api } from '../lib/api';
 import { useDebounced } from '../lib/hooks';
 import { brl, fDate, maskCpf, PURCHASE_STATUS, storage } from '../lib/format';
 import { Badge, DataTable, Modal, PageHead, Pagination, Spinner, type Column } from '../components/ui';
+import { DOC_TYPE, DocViewer, openArchived, type ArchivedDoc } from '../components/SellerDocuments';
 
 interface SellerRow { id: string; name: string; cpfMasked: string; city: string; purchases: number; totalPaid: number; lastPurchaseAt: string | null }
 
@@ -41,11 +42,13 @@ export default function Sellers() {
 interface SellerDetail {
   name: string; cpf: string; rg: string | null; phone: string; email: string | null; address: string; city: string; cep: string | null; consentAt: string | null;
   purchases: Array<{ id: string; code: number; model: string; storageGb: number; imei: string; price: number; status: string; createdAt: string }>;
+  documents: ArchivedDoc[];
 }
 
 function SellerModal({ id, onClose }: { id: string; onClose: () => void }) {
   const q = useQuery({ queryKey: ['seller', id], queryFn: () => api<SellerDetail>(`/api/sellers/${id}`), gcTime: 0, staleTime: 0 });
   const s = q.data;
+  const [view, setView] = useState<ArchivedDoc | null>(null);
   return (
     <Modal title={s?.name ?? 'Vendedor'} onClose={onClose} wide>
       {!s ? <Spinner /> : (
@@ -55,6 +58,18 @@ function SellerModal({ id, onClose }: { id: string; onClose: () => void }) {
             <dt>CPF</dt><dd>{maskCpf(s.cpf)}</dd><dt>RG</dt><dd>{s.rg ?? '—'}</dd><dt>Telefone</dt><dd>{s.phone}</dd><dt>E-mail</dt><dd>{s.email ?? '—'}</dd>
             <dt>Endereço</dt><dd>{s.address}, {s.city} {s.cep ?? ''}</dd><dt>Consentimento (LGPD)</dt><dd>{s.consentAt ? fDate(s.consentAt) : 'Pendente'}</dd>
           </dl>
+          <div className="sep" />
+          <div className="label">Documentos de identidade</div>
+          {!s.documents.length ? <p className="hint" style={{ marginTop: 0 }}>Nenhum documento arquivado.</p> : (
+            <div className="chips" style={{ marginBottom: 6 }}>
+              {s.documents.map((d) => (
+                <button key={d.id} className="chip" onClick={() => openArchived(d, setView)}>
+                  {DOC_TYPE[d.type]} · {({ FRONT: 'frente', BACK: 'verso', FULL: 'PDF' } as Record<string, string>)[d.side]} <b>{fDate(d.createdAt)}</b>
+                </button>
+              ))}
+            </div>
+          )}
+          {view && <DocViewer doc={view} onClose={() => setView(null)} />}
           <div className="sep" />
           <div className="label">Aparelhos vendidos à loja</div>
           <DataTable

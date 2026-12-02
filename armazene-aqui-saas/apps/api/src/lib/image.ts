@@ -34,3 +34,20 @@ export async function sanitizeLogo(buf: Buffer): Promise<Buffer> {
     .png({ compressionLevel: 9 })
     .toBuffer();
 }
+
+/**
+ * Documento de identidade: imagem é recodificada (sem EXIF/GPS, até 2000 px) e PDF (CNH digital) é aceito
+ * só se for PDF de verdade e pequeno. Nada é guardado sem passar por aqui.
+ */
+export async function sanitizeDocument(buf: Buffer): Promise<{ data: Buffer; mime: 'image/jpeg' | 'application/pdf' }> {
+  if (buf.subarray(0, 5).toString('latin1') === '%PDF-') {
+    if (buf.length > 5 * 1024 * 1024) throw badRequest('PDF grande demais (máximo 5 MB)');
+    return { data: buf, mime: 'application/pdf' };
+  }
+  sniffImage(buf);
+  const img = sharp(buf, { limitInputPixels: 50_000_000, failOn: 'error' }).rotate();
+  const meta = await img.metadata();
+  if ((meta.width ?? 0) < 300 || (meta.height ?? 0) < 200) throw badRequest('Foto com resolução muito baixa. Aproxime o documento.');
+  const data = await img.resize(2000, 2000, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 85, mozjpeg: true }).toBuffer();
+  return { data, mime: 'image/jpeg' };
+}

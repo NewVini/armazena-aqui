@@ -10,6 +10,7 @@ export interface Branding {
   accentColor: string;
   logoUrl: string | null;
   company: { name: string; legalName: string; cnpj: string; address: string; city: string; plan: string };
+  settings: { requireSellerDocument: boolean };
 }
 
 const DEFAULT: Branding = {
@@ -18,6 +19,7 @@ const DEFAULT: Branding = {
   accentColor: '#1F2937',
   logoUrl: null,
   company: { name: '', legalName: '', cnpj: '', address: '', city: '', plan: '' },
+  settings: { requireSellerDocument: false },
 };
 
 const Ctx = createContext<Branding>(DEFAULT);

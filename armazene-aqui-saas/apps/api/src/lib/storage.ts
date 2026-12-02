@@ -1,4 +1,4 @@
-import { GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { env } from '../config/env.js';
 
 export const s3 = new S3Client({
@@ -20,7 +20,12 @@ export async function getObject(key: string): Promise<Buffer> {
   return Buffer.from(bytes);
 }
 
+export async function deleteObject(key: string) {
+  await s3.send(new DeleteObjectCommand({ Bucket: env.S3_BUCKET, Key: key }));
+}
+
 export const keys = {
   selfie: (tenantId: string, contractId: string) => `tenants/${tenantId}/selfies/${contractId}.bin`,
   logo: (tenantId: string) => `tenants/${tenantId}/branding/logo.png`,
+  document: (tenantId: string, docId: string) => `tenants/${tenantId}/documents/${docId}.bin`,
 };

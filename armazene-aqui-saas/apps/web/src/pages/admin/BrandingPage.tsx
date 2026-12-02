@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { api, ApiError } from '../../lib/api';
 import { applyBrandColors, useBranding } from '../../lib/branding';
 import { initials, maskCnpj, onColor } from '../../lib/format';
-import { Badge, Button, Card, Field, PageHead, TextField, useToast } from '../../components/ui';
+import { Badge, Button, Card, Field, PageHead, TextField, Toggle, useToast } from '../../components/ui';
 
 const PRESETS: Array<[string, string]> = [['Laranja (padrão)', '#FF7A00'], ['Azul', '#2563EB'], ['Verde', '#0F8F4E'], ['Roxo', '#7C3AED'], ['Rosa', '#DB2777'], ['Grafite', '#27272A']];
 
@@ -11,10 +11,10 @@ export default function BrandingPage() {
   const b = useBranding();
   const qc = useQueryClient();
   const toast = useToast();
-  const [form, setForm] = useState({ displayName: b.displayName, primaryColor: b.primaryColor, accentColor: b.accentColor, company: { legalName: b.company.legalName, cnpj: b.company.cnpj, address: b.company.address, city: b.company.city } });
+  const [form, setForm] = useState({ displayName: b.displayName, primaryColor: b.primaryColor, accentColor: b.accentColor, company: { legalName: b.company.legalName, cnpj: b.company.cnpj, address: b.company.address, city: b.company.city }, settings: { requireSellerDocument: b.settings?.requireSellerDocument ?? false } });
   const [busy, setBusy] = useState(false);
   useEffect(() => {
-    setForm({ displayName: b.displayName, primaryColor: b.primaryColor, accentColor: b.accentColor, company: { legalName: b.company.legalName, cnpj: b.company.cnpj, address: b.company.address, city: b.company.city } });
+    setForm({ displayName: b.displayName, primaryColor: b.primaryColor, accentColor: b.accentColor, company: { legalName: b.company.legalName, cnpj: b.company.cnpj, address: b.company.address, city: b.company.city }, settings: { requireSellerDocument: b.settings?.requireSellerDocument ?? false } });
   }, [b]);
   // Pré-visualização ao vivo; ao sair sem salvar, as cores salvas voltam.
   useEffect(() => {
@@ -78,6 +78,14 @@ export default function BrandingPage() {
             <TextField label="Cidade/UF (foro)" value={form.company.city} onChange={(e) => co('city', e.target.value)} />
             <TextField label="Endereço" span value={form.company.address} onChange={(e) => co('address', e.target.value)} />
           </div>
+          <div className="sep" />
+          <h3 style={{ fontSize: 16, marginBottom: 4 }}>Regras da compra</h3>
+          <Toggle
+            label="Exigir documento de identidade do vendedor"
+            hint="Sem a foto do RG ou da CNH (ou um documento já arquivado do mesmo vendedor), a compra não é gerada."
+            checked={form.settings.requireSellerDocument}
+            onChange={(v) => setForm((f) => ({ ...f, settings: { requireSellerDocument: v } }))}
+          />
         </Card>
         <Card title="Pré-visualização" className="sticky">
           <div style={{ border: '1px solid var(--line)', borderRadius: 18, overflow: 'hidden', background: 'var(--bg)' }}>

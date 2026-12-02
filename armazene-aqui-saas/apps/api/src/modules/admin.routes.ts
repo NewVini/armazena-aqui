@@ -10,7 +10,7 @@ import { audit } from '../lib/audit.js';
 import { invalidate } from '../lib/redis.js';
 import { getSite, planPrice, saveSite, siteSchema } from '../lib/site.js';
 import { getSecret, integrationsSchema, integrationsView, saveIntegrations, SECRET_KEYS } from '../lib/platform.js';
-import { createTenantWithOwner } from '../services/tenant.service.js';
+import { createTenantWithOwner, decContact } from '../services/tenant.service.js';
 import { ARGON } from './auth.routes.js';
 import { tempPassword } from './users.routes.js';
 import securityRoutes from './security.routes.js';
@@ -76,7 +76,7 @@ const routes: FastifyPluginAsyncZod = async (app) => {
       ]);
       const um = new Map(users.map((u) => [u.tenantId, u._count._all]));
       const pm = new Map(purchases.map((p) => [p.tenantId, p._count._all]));
-      const items = tenants.map((t) => ({ ...t, users: um.get(t.id) ?? 0, purchasesThisMonth: pm.get(t.id) ?? 0, monthlyPrice: planPrice(site, t.plan) }));
+      const items = tenants.map((t) => ({ ...t, contactPhone: decContact(t.contactPhone), users: um.get(t.id) ?? 0, purchasesThisMonth: pm.get(t.id) ?? 0, monthlyPrice: planPrice(site, t.plan) }));
       return {
         items,
         metrics: {

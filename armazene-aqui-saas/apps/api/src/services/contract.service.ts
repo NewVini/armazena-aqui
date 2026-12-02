@@ -102,6 +102,7 @@ export function contractPdf(opts: {
   brandName: string;
   contract: Pick<Contract, 'status' | 'signedAt' | 'signerIp' | 'faceScore' | 'textSha256' | 'evidenceSha256'>;
   selfieJpeg?: Buffer | null;
+  documents?: Array<{ type: string; side: string; sha256: string; createdAt: Date }>;
 }): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({ size: 'A4', margin: 56, info: { Title: `Contrato ${opts.number}`, Author: opts.brandName, Creator: opts.brandName, Producer: 'Contrato Salvo' } });
@@ -126,6 +127,14 @@ export function contractPdf(opts: {
       ['SHA-256 das evidências', c.evidenceSha256 ?? '—'],
     ];
     for (const [k, v] of rows) doc.font('Helvetica-Bold').text(k + ': ', { continued: true }).font('Helvetica').text(v);
+    if (opts.documents?.length) {
+      const TYPE: Record<string, string> = { RG: 'RG', CNH: 'CNH', OTHER: 'Outro documento' };
+      const SIDE: Record<string, string> = { FRONT: 'frente', BACK: 'verso', FULL: 'arquivo completo' };
+      doc.moveDown(0.6).font('Helvetica-Bold').text('Documento de identidade apresentado pelo vendedor');
+      for (const d of opts.documents) {
+        doc.font('Helvetica').text(`${TYPE[d.type] ?? d.type} (${SIDE[d.side] ?? d.side}), arquivado em ${d.createdAt.toLocaleString('pt-BR', { timeZone: 'America/Fortaleza' })} · SHA-256 ${d.sha256}`);
+      }
+    }
     if (opts.selfieJpeg) {
       doc.moveDown();
       doc.image(opts.selfieJpeg, { fit: [180, 180] });

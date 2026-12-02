@@ -7,6 +7,7 @@ import { useBranding } from '../lib/branding';
 import { brl, CONDITION_LABEL, digits, fDateTime, isValidCpf, linkedAccount, maskCep, maskCpf, maskPhone, parseStorage, PAYMENT_LABEL, paymentsText, storage, type PaymentLine } from '../lib/format';
 import { Icon } from '../components/Icon';
 import { ImeiVerify, type ImeiResult } from '../components/ImeiVerify';
+import { SellerDocumentsInput, type ArchivedDoc, type UploadedDoc } from '../components/SellerDocuments';
 import { Alert, Badge, Button, Card, Field, PageHead, SelectField, Spinner, TextArea, TextField, copyText, useToast } from '../components/ui';
 
 /* ---------- tipos ---------- */
@@ -28,6 +29,7 @@ interface Draft {
   price: number; priceTouched: boolean;
   payments: PaymentLine[];
   seller: { cpf: string; name: string; rg: string; phone: string; email: string; cep: string; address: string; city: string };
+  documents: UploadedDoc[]; archivedDocs: ArchivedDoc[];
   templateId: string; customText: string | null;
 }
 
@@ -75,7 +77,7 @@ const emptyDraft = (): Draft => ({
   imei: '', check: null, brand: 'Apple', model: '', storageText: '', color: '', batteryHealth: 88, condition: 'B',
   accessories: { box: false, cable: true, invoice: false }, notes: '', price: 0, priceTouched: false,
   payments: [{ method: 'PIX', amount: 0 }],
-  seller: { cpf: '', name: '', rg: '', phone: '', email: '', cep: '', address: '', city: '' }, templateId: '', customText: null,
+  seller: { cpf: '', name: '', rg: '', phone: '', email: '', cep: '', address: '', city: '' }, documents: [], archivedDocs: [], templateId: '', customText: null,
 });
 
 export default function NewPurchase() {
@@ -238,6 +240,7 @@ function StepSeller({ d, set, onBack, onNext }: { d: Draft; set: (p: Partial<Dra
   const [known, setKnown] = useState<number | null>(null);
   const [cepBusy, setCepBusy] = useState(false);
   const lastCep = useRef('');
+  const requireDoc = useBranding().settings?.requireSellerDocument ?? false;
   const s = d.seller;
   const upd = (k: keyof Draft['seller'], v: string) => set({ seller: { ...s, [k]: v } });
 
@@ -246,20 +249,20 @@ function StepSeller({ d, set, onBack, onNext }: { d: Draft; set: (p: Partial<Dra
     const cpf = digits(s.cpf);
     if (!isValidCpf(cpf)) { setKnown(null); return; }
     const ctrl = new AbortController();
-    type R = { source: 'store'; name: string; rg: string | null; phone: string; email: string | null; cep: string | null; address: string; city: string; previousPurchases: number } | { source: 'provider'; name: string };
+    type R = { source: 'store'; name: string; rg: string | null; phone: string; email: string | null; cep: string | null; address: string; city: string; previousPurchases: number; documents?: ArchivedDoc[] } | { source: 'provider'; name: string };
     api<R>(`/api/sellers/by-cpf/${cpf}`, { signal: ctrl.signal })
       .then((r) => {
         if (r.source === 'store') {
           setKnown(r.previousPurchases);
-          set({ seller: { cpf: s.cpf, name: r.name, rg: r.rg ?? '', phone: r.phone, email: r.email ?? '', cep: r.cep ?? '', address: r.address, city: r.city } });
+          set({ seller: { cpf: s.cpf, name: r.name, rg: r.rg ?? '', phone: r.phone, email: r.email ?? '', cep: r.cep ?? '', address: r.address, city: r.city }, archivedDocs: r.documents ?? [] });
           toast('Vendedor encontrado: dados preenchidos');
         } else {
           setKnown(null);
-          set({ seller: { ...s, name: s.name || r.name } });
+          set({ seller: { ...s, name: s.name || r.name }, archivedDocs: [] });
           toast('Nome preenchido pela consulta de CPF');
         }
       })
-      .catch(() => setKnown(null));
+      .catch(() => { setKnown(null); set({ archivedDocs: [] }); });
     return () => ctrl.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [s.cpf]);
@@ -293,6 +296,7 @@ function StepSeller({ d, set, onBack, onNext }: { d: Draft; set: (p: Partial<Dra
     if (s.address.replace(/[,\s]+$/, '').trim().length < 5) e.address = 'Informe o endereço';
     else if (/,\s*-\s/.test(s.address) || /,\s*$/.test(s.address)) e.address = 'Falta o número';
     if (s.city.trim().length < 2) e.city = 'Informe a cidade';
+    if (requireDoc && !d.documents.length && !d.archivedDocs.length) e.documents = 'Envie a foto do RG ou da CNH do vendedor';
     setErrors(e);
     return !Object.keys(e).length;
   };
@@ -310,6 +314,8 @@ function StepSeller({ d, set, onBack, onNext }: { d: Draft; set: (p: Partial<Dra
           <TextField label="Endereço" span data-addr="1" value={s.address} error={errors.address} placeholder="Rua, número e bairro" onChange={(e) => upd('address', e.target.value)} />
           <TextField label="Cidade/UF" value={s.city} error={errors.city} onChange={(e) => upd('city', e.target.value)} />
         </div>
+        <div className="sep" />
+        <SellerDocumentsInput docs={d.documents} onChange={(docs) => { set({ documents: docs }); if (errors.documents) setErrors((x) => ({ ...x, documents: '' })); }} archived={d.archivedDocs} required={requireDoc} error={errors.documents || undefined} />
         {known !== null && <Alert tone="ok" icon="users" title="Vendedor já cadastrado na base">{known} venda(s) anterior(es). Confira se os dados continuam corretos.</Alert>}
         <p className="hint">Os dados pessoais são cifrados antes de serem gravados e só aparecem completos para a equipe da loja.</p>
       </Card>
@@ -321,6 +327,7 @@ function StepSeller({ d, set, onBack, onNext }: { d: Draft; set: (p: Partial<Dra
           <dt>Situação</dt><dd><Badge tone="ok">Regular</Badge></dd>
           <dt>Valor</dt><dd>{brl(d.price)}</dd>
           <dt>Pagamento</dt><dd>{paymentsText(effectivePayments(d))}</dd>
+          <dt>Documento</dt><dd>{d.documents.length ? `${d.documents.length} arquivo(s) enviado(s)` : d.archivedDocs.length ? 'Já arquivado' : requireDoc ? 'Pendente' : 'Não enviado'}</dd>
         </dl>
         <div className="sep" />
         <div className="row">
@@ -354,6 +361,7 @@ function StepContract({ d, set, onBack, onCreated }: { d: Draft; set: (p: Partia
           seller: { ...d.seller, address: d.seller.address.replace(/[,\s]+$/, ''), cpf: digits(d.seller.cpf), rg: d.seller.rg || undefined, cep: d.seller.cep || undefined },
           templateId,
           customText: d.customText ?? undefined,
+          documentIds: d.documents.length ? d.documents.map((x) => x.id) : undefined,
         },
       }),
     onSuccess: (r) => {

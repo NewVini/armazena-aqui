@@ -2,6 +2,7 @@ import { buildApp } from './app.js';
 import { env } from './config/env.js';
 import { disconnectDb, withSystem } from './lib/db.js';
 import { DEFAULT_TEMPLATE_BODY, PREVIOUS_DEFAULT_TEMPLATE_BODY } from './lib/default-template.js';
+import { encryptLegacyContacts } from './services/tenant.service.js';
 import { redis } from './lib/redis.js';
 
 const app = await buildApp();
@@ -30,3 +31,7 @@ withSystem((tx) =>
 )
   .then((r) => r.count && app.log.info({ count: r.count }, 'modelo de contrato padrão atualizado'))
   .catch((err) => app.log.warn({ err }, 'não foi possível atualizar o modelo padrão'));
+
+withSystem((tx) => encryptLegacyContacts(tx), 60_000)
+  .then((n) => n && app.log.info({ count: n }, 'telefones de contato das lojas cifrados'))
+  .catch((err) => app.log.warn({ err }, 'não foi possível cifrar telefones de contato'));

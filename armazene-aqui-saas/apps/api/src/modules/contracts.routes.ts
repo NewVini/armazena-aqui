@@ -128,15 +128,16 @@ const routes: FastifyPluginAsyncZod = async (app) => {
 
   app.get('/:id/pdf', { schema: { params: idParam } }, async (req, reply) => {
     const tid = tenantOf(req);
-    const { c, brand } = await withTenant(tid, async (tx) => {
+    const { c, brand, documents } = await withTenant(tid, async (tx) => {
       const c = await tx.contract.findFirst({ where: { id: req.params.id, tenantId: tid } });
       if (!c) throw notFound();
       const brand = await tx.branding.findUnique({ where: { tenantId: tid } });
+      const documents = await tx.sellerDocument.findMany({ where: { tenantId: tid, purchaseId: c.purchaseId }, orderBy: { createdAt: 'asc' }, select: { type: true, side: true, sha256: true, createdAt: true } });
       await audit(tx, { tenantId: tid, actorType: 'USER', actorId: req.user.sub, action: 'contract.pdf_downloaded', entity: 'contract_view', entityId: c.id, ip: req.ip });
-      return { c, brand };
+      return { c, brand, documents };
     });
     const selfie = c.selfieKey ? vault.decBytes(tid, 'contract.selfie', await getObject(c.selfieKey)) : null;
-    const pdf = await contractPdf({ text: decryptContractText(c), number: c.number, brandName: brand?.displayName ?? 'Contrato Salvo', contract: c, selfieJpeg: selfie });
+    const pdf = await contractPdf({ text: decryptContractText(c), number: c.number, brandName: brand?.displayName ?? 'Contrato Salvo', contract: c, selfieJpeg: selfie, documents });
     reply
       .header('content-type', 'application/pdf')
       .header('content-disposition', `attachment; filename="contrato-${c.number}.pdf"`)

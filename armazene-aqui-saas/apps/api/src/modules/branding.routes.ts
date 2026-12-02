@@ -27,11 +27,13 @@ const routes: FastifyPluginAsyncZod = async (app) => {
     const tid = tenantOf(req);
     return withTenant(tid, async (tx) => {
       const [t, b] = await Promise.all([
-        tx.tenant.findUniqueOrThrow({ where: { id: tid }, select: { name: true, legalName: true, cnpj: true, address: true, city: true, plan: true } }),
+        tx.tenant.findUniqueOrThrow({ where: { id: tid }, select: { name: true, legalName: true, cnpj: true, address: true, city: true, plan: true, requireSellerDocument: true } }),
         tx.branding.findUnique({ where: { tenantId: tid } }),
       ]);
+      const { requireSellerDocument, ...company } = t;
       return {
-        company: t,
+        company,
+        settings: { requireSellerDocument },
         displayName: b?.displayName ?? t.name,
         primaryColor: b?.primaryColor ?? '#FF7A00',
         accentColor: b?.accentColor ?? '#1F2937',
@@ -50,6 +52,7 @@ const routes: FastifyPluginAsyncZod = async (app) => {
           primaryColor: hex,
           accentColor: hex,
           company: z.object({ legalName: z.string().trim().min(3).max(160), cnpj, address: z.string().trim().min(5).max(200), city: z.string().trim().min(2).max(80) }),
+          settings: z.object({ requireSellerDocument: z.boolean() }).optional(),
         }),
       },
     },
@@ -62,7 +65,7 @@ const routes: FastifyPluginAsyncZod = async (app) => {
           create: { tenantId: tid, displayName: b.displayName, primaryColor: b.primaryColor, accentColor: b.accentColor },
           update: { displayName: b.displayName, primaryColor: b.primaryColor, accentColor: b.accentColor },
         });
-        await tx.tenant.update({ where: { id: tid }, data: b.company });
+        await tx.tenant.update({ where: { id: tid }, data: { ...b.company, ...(b.settings ? { requireSellerDocument: b.settings.requireSellerDocument } : {}) } });
         await audit(tx, { tenantId: tid, actorType: 'USER', actorId: req.user.sub, action: 'branding.updated', entity: 'branding', entityId: tid, ip: req.ip });
       });
       return { ok: true };

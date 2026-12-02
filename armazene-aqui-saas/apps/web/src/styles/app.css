@@ -292,3 +292,22 @@ tr.click{cursor:pointer}tr.click:hover td{background:var(--surface-2)}
 .bill-price b{font-size:40px;font-weight:800;letter-spacing:-.03em}
 .bill-price span{color:var(--muted)}
 .bill-list{margin:0;padding-left:18px;display:grid;gap:8px;color:var(--muted)}
+
+/* Documento de identidade do vendedor */
+.docs{display:grid;gap:10px}
+.docs-h{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.docs-h b{margin-right:8px}
+.docs-arch{display:flex;align-items:center;gap:8px;padding:10px 12px;border-radius:12px;background:var(--ok-soft);color:var(--ok);font-size:14px}
+.docs-arch span{flex:1;color:var(--ink)}
+.docs-slots{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:10px}
+.doc-slot{border:1.5px dashed var(--line);border-radius:14px;min-height:132px;display:grid;overflow:hidden}
+.doc-slot.ok{border-style:solid;grid-template-columns:96px minmax(0,1fr);grid-template-rows:auto auto;gap:6px 12px;padding:10px;align-items:center}
+.doc-slot.ok img,.doc-slot.ok .doc-pdf{grid-row:span 2;width:96px;height:96px;object-fit:cover;border-radius:10px;background:var(--surface-2)}
+.doc-pdf{display:grid;place-items:center;align-content:center;gap:4px;font-weight:700;color:var(--muted)}
+.doc-meta{display:grid;font-size:14px}
+.doc-meta span{color:var(--ok);font-size:12.5px}
+.doc-drop{display:grid;place-items:center;align-content:center;gap:4px;width:100%;min-height:132px;border:0;background:var(--surface-2);cursor:pointer;color:var(--muted);font-size:13px}
+.doc-drop b{color:var(--ink);font-size:15px}
+.doc-drop .i{width:26px;height:26px;color:var(--brand)}
+.doc-drop:hover{background:color-mix(in srgb,var(--brand) 8%,var(--surface-2))}
+.doc-full{display:block;max-width:100%;max-height:70vh;margin:0 auto;border-radius:12px}

@@ -48,6 +48,8 @@ const createSchema = z.object({
   }),
   templateId: z.string().uuid().optional(),
   customText: z.string().min(50).max(MAX_TEMPLATE_LENGTH).optional(),
+  /** Fotos/PDF do RG ou CNH enviados na etapa "Vendedor" (ainda pendentes). */
+  documentIds: z.array(z.string().uuid()).max(4).optional(),
 });
 
 const listQuery = z.object({
@@ -126,6 +128,16 @@ const routes: FastifyPluginAsyncZod = async (app) => {
         update: sellerData,
       });
 
+      // Documento de identidade: vincula os enviados agora e confere a regra da loja.
+      const docIds = [...new Set(b.documentIds ?? [])];
+      if (docIds.length) {
+        const r = await tx.sellerDocument.updateMany({ where: { id: { in: docIds }, tenantId: tid, sellerId: null }, data: { sellerId: seller.id } });
+        if (r.count !== docIds.length) throw badRequest('Documento do vendedor não encontrado. Envie a foto de novo.');
+      }
+      if (tenant.requireSellerDocument && !(await tx.sellerDocument.count({ where: { tenantId: tid, sellerId: seller.id } }))) {
+        throw badRequest('Envie a foto do RG ou da CNH do vendedor para continuar');
+      }
+
       const counter = await tx.tenantCounter.upsert({
         where: { tenantId: tid },
         create: { tenantId: tid, purchaseSeq: 1, contractSeq: 1 },
@@ -153,6 +165,8 @@ const routes: FastifyPluginAsyncZod = async (app) => {
           imeiCheckId: check.id,
         },
       });
+
+      if (docIds.length) await tx.sellerDocument.updateMany({ where: { id: { in: docIds }, tenantId: tid }, data: { purchaseId: purchase.id } });
 
       const template = b.templateId
         ? await tx.contractTemplate.findFirst({ where: { id: b.templateId, tenantId: tid } })

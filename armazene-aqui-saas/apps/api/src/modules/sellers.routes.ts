@@ -4,11 +4,22 @@ import type { Prisma } from '@prisma/client';
 import { withTenant } from '../lib/db.js';
 import { cpfDigits, isValidCpf, maskCpf } from '../lib/cpf.js';
 import { vault } from '../lib/vault.js';
-import { badRequest, notFound } from '../lib/errors.js';
+import { badRequest, forbidden, notFound } from '../lib/errors.js';
+import { randomUUID } from 'node:crypto';
 import { tenantOf } from '../plugins/auth.js';
 import { audit } from '../lib/audit.js';
 import { decryptSeller } from '../services/contract.service.js';
 import { lookupCep, lookupCpf } from '../lib/lookup.js';
+import { sanitizeDocument } from '../lib/image.js';
+import { sha256Hex } from '../lib/crypto.js';
+import { deleteObject, getObject, keys, putObject } from '../lib/storage.js';
+import { rankOf } from '../plugins/auth.js';
+import type { Tx } from '../lib/db.js';
+
+const DOC_TYPES = ['RG', 'CNH', 'OTHER'] as const;
+const DOC_SIDES = ['FRONT', 'BACK', 'FULL'] as const;
+const docList = (tx: Tx, tid: string, sellerId: string) =>
+  tx.sellerDocument.findMany({ where: { tenantId: tid, sellerId }, orderBy: { createdAt: 'desc' }, take: 12, select: { id: true, type: true, side: true, mime: true, size: true, createdAt: true, purchaseId: true } });
 
 const routes: FastifyPluginAsyncZod = async (app) => {
   app.addHook('preHandler', app.authenticate);
@@ -78,7 +89,7 @@ const routes: FastifyPluginAsyncZod = async (app) => {
         await audit(tx, { tenantId: tid, actorType: 'USER', actorId: req.user.sub, action: 'seller.pii_viewed', entity: 'seller', entityId: s.id, ip: req.ip, meta: { via: 'cpf_lookup' } });
         const p = decryptSeller(s);
         const count = await tx.purchase.count({ where: { tenantId: tid, sellerId: s.id, status: { not: 'CANCELED' } } });
-        return { source: 'store' as const, id: s.id, ...p, cep: s.cep, previousPurchases: count };
+        return { source: 'store' as const, id: s.id, ...p, cep: s.cep, previousPurchases: count, documents: await docList(tx, tid, s.id) };
       });
     },
   );
@@ -102,8 +113,73 @@ const routes: FastifyPluginAsyncZod = async (app) => {
         select: { id: true, code: true, model: true, storageGb: true, imei: true, price: true, status: true, createdAt: true },
       });
       await audit(tx, { tenantId: tid, actorType: 'USER', actorId: req.user.sub, action: 'seller.pii_viewed', entity: 'seller', entityId: s.id, ip: req.ip });
-      return { id: s.id, ...decryptSeller(s), cep: s.cep, consentAt: s.consentAt, purchases: purchases.map((p) => ({ ...p, price: Number(p.price) })) };
+      return { id: s.id, ...decryptSeller(s), cep: s.cep, consentAt: s.consentAt, purchases: purchases.map((p) => ({ ...p, price: Number(p.price) })), documents: await docList(tx, tid, s.id) };
     });
+  });
+
+  /**
+   * Foto ou PDF do RG/CNH do vendedor, enviado na etapa "Vendedor" da compra.
+   * Fica pendente (sem vendedor) até a compra ser criada; pendências com mais de 24 h são apagadas.
+   */
+  app.post('/documents', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (req) => {
+    const tid = tenantOf(req);
+    const file = await req.file();
+    if (!file) throw badRequest('Envie a foto ou o PDF do documento');
+    const raw = await file.toBuffer();
+    if (file.file.truncated) throw badRequest('Arquivo grande demais (máximo 6 MB)');
+    const fields = file.fields as Record<string, { value?: string } | undefined>;
+    const type = DOC_TYPES.find((t) => t === fields.type?.value);
+    const side = DOC_SIDES.find((t) => t === fields.side?.value);
+    if (!type || !side) throw badRequest('Informe o tipo do documento e o lado');
+    const { data, mime } = await sanitizeDocument(raw);
+    const id = randomUUID();
+    const key = keys.document(tid, id);
+    await putObject(key, vault.encBytes(tid, 'seller.document', data), 'application/octet-stream');
+    const doc = await withTenant(tid, async (tx) => {
+      const d = await tx.sellerDocument.create({ data: { id, tenantId: tid, type, side, mime, size: data.length, storageKey: key, sha256: sha256Hex(data), uploadedById: req.user.sub }, select: { id: true, type: true, side: true, mime: true, size: true, createdAt: true } });
+      await audit(tx, { tenantId: tid, actorType: 'USER', actorId: req.user.sub, action: 'seller.document_uploaded', entity: 'seller_document', entityId: id, ip: req.ip, meta: { type, side, mime } });
+      return d;
+    });
+    // Limpeza: documentos enviados para compras que não foram concluídas.
+    void withTenant(tid, async (tx) => {
+      const stale = await tx.sellerDocument.findMany({ where: { tenantId: tid, sellerId: null, createdAt: { lt: new Date(Date.now() - 86_400_000) } }, select: { id: true, storageKey: true }, take: 50 });
+      for (const s of stale) await deleteObject(s.storageKey).catch(() => undefined);
+      if (stale.length) await tx.sellerDocument.deleteMany({ where: { id: { in: stale.map((s) => s.id) } } });
+    }).catch(() => undefined);
+    return doc;
+  });
+
+  /** Abre o documento (só a equipe da loja; cada acesso fica na auditoria). */
+  app.get('/documents/:docId', { schema: { params: z.object({ docId: z.string().uuid() }) } }, async (req, reply) => {
+    const tid = tenantOf(req);
+    const d = await withTenant(tid, async (tx) => {
+      const d = await tx.sellerDocument.findFirst({ where: { id: req.params.docId, tenantId: tid } });
+      if (!d) throw notFound('Documento não encontrado');
+      await audit(tx, { tenantId: tid, actorType: 'USER', actorId: req.user.sub, action: 'seller.document_viewed', entity: 'seller_document', entityId: d.id, ip: req.ip, meta: { type: d.type } });
+      return d;
+    });
+    const data = vault.decBytes(tid, 'seller.document', await getObject(d.storageKey));
+    reply
+      .header('content-type', d.mime)
+      .header('cache-control', 'no-store, private')
+      .header('content-disposition', d.mime === 'application/pdf' ? `attachment; filename="documento-${d.type.toLowerCase()}.pdf"` : 'inline');
+    return reply.send(data);
+  });
+
+  /** Remove: quem enviou pode tirar um documento ainda pendente; gerente ou acima remove qualquer um. */
+  app.delete('/documents/:docId', { schema: { params: z.object({ docId: z.string().uuid() }) } }, async (req) => {
+    const tid = tenantOf(req);
+    const key = await withTenant(tid, async (tx) => {
+      const d = await tx.sellerDocument.findFirst({ where: { id: req.params.docId, tenantId: tid } });
+      if (!d) throw notFound('Documento não encontrado');
+      const own = d.sellerId === null && d.uploadedById === req.user.sub;
+      if (!own && rankOf(req.user.role) < rankOf('MANAGER')) throw forbidden('Só gerente ou proprietário remove documento já arquivado');
+      await tx.sellerDocument.delete({ where: { id: d.id } });
+      await audit(tx, { tenantId: tid, actorType: 'USER', actorId: req.user.sub, action: 'seller.document_removed', entity: 'seller_document', entityId: d.id, ip: req.ip, meta: { type: d.type, pending: d.sellerId === null } });
+      return d.storageKey;
+    });
+    await deleteObject(key).catch(() => undefined);
+    return { ok: true };
   });
 };
 

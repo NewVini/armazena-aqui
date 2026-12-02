@@ -514,13 +514,13 @@ await test('Entradas maliciosas', 'Link de assinatura falso não revela nada', '
   note('Com 2²⁵⁶ combinações possíveis, adivinhar um link é inviável mesmo sem limite por IP');
 });
 
-await test('Entradas maliciosas', 'Cadastro pelo site barra robôs e dados inválidos', 'campo-isca, tempo mínimo, CNPJ com dígito verificador, senha forte e limite por IP', async () => {
+await test('Entradas maliciosas', 'Cadastro pelo site barra robôs e dados inválidos', 'campo-isca, tempo mínimo, CNPJ com dígito verificador, senha forte, aceite dos termos e limite por IP', async () => {
   const site = (await http('GET', '/api/public/site')).json;
   if (!site?.signupEnabled) {
     note('cadastro pelo site desligado no admin');
     return SKIP;
   }
-  const base = { storeName: `Loja Robo ${RUN}`, cnpj: '11.222.333/0001-81', city: 'Fortaleza/CE', name: 'Robo Teste', phone: '85999990000', password: 'SenhaForte2026x', elapsedMs: 9000 };
+  const base = { storeName: `Loja Robo ${RUN}`, cnpj: '11.222.333/0001-81', city: 'Fortaleza/CE', name: 'Robo Teste', phone: '85999990000', password: 'SenhaForte2026x', elapsedMs: 9000, acceptTerms: true };
   const before = Number(scalar(`SELECT count(*) FROM tenants`));
   const hp = await http('POST', '/api/public/signup', { body: { ...base, email: `robo1-${RUN}@example.com`, website: 'http://spam.example' } });
   const fast = await http('POST', '/api/public/signup', { body: { ...base, email: `robo2-${RUN}@example.com`, elapsedMs: 200 } });
@@ -530,6 +530,9 @@ await test('Entradas maliciosas', 'Cadastro pelo site barra robôs e dados invá
   ok(cnpj.status === 400, `CNPJ falso: ${cnpj.status} ${cnpj.json?.message ?? ''}`);
   const weak = await http('POST', '/api/public/signup', { body: { ...base, email: `robo4-${RUN}@example.com`, password: '123456' } });
   ok(weak.status === 400, `senha fraca: ${weak.status}`);
+  const { acceptTerms: _t, ...noTerms } = base;
+  const terms = await http('POST', '/api/public/signup', { body: { ...noTerms, email: `robo6-${RUN}@example.com` } });
+  ok(terms.status === 400, `sem aceite dos Termos e da Política de Privacidade (LGPD): ${terms.status}`);
   const s = [];
   for (let i = 0; i < 3; i++) s.push((await http('POST', '/api/public/signup', { body: { ...base, email: `robo5${i}-${RUN}@example.com`, cnpj: '00.000.000/0000-00' } })).status);
   ok(s.includes(429), `cadastros em sequência do mesmo IP são barrados (${statuses(s)})`, `sem limite de cadastros por IP (${statuses(s)})`);

@@ -13,6 +13,7 @@ export interface SessionUser {
   role: 'PLATFORM_ADMIN' | 'OWNER' | 'MANAGER' | 'ATTENDANT';
   tenantId: string | null;
   mustChangePassword: boolean;
+  termsVersion?: string | null;
 }
 export interface AuthResult {
   accessToken: string;

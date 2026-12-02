@@ -9,6 +9,7 @@ import { withSystem } from '../lib/db.js';
 import { randomToken, sha256Hex } from '../lib/crypto.js';
 import { badRequest, tooMany, unauthorized } from '../lib/errors.js';
 import { audit } from '../lib/audit.js';
+import { LEGAL_VERSION } from '../lib/legal.js';
 import { accountLockedFor, bump, clearAccountFailures, cutSessions, recordLoginFailure, SEC } from '../lib/security.js';
 
 const normEmail = (e?: string) => String(e ?? '').trim().toLowerCase();
@@ -36,6 +37,7 @@ interface SessionUser {
   role: Role;
   tenantId: string | null;
   mustChangePassword: boolean;
+  termsVersion?: string | null;
 }
 
 async function issueSession(req: FastifyRequest, reply: FastifyReply, user: SessionUser, familyId: string = randomUUID()) {
@@ -64,7 +66,7 @@ async function issueSession(req: FastifyRequest, reply: FastifyReply, user: Sess
   return {
     refreshId: created.id,
     accessToken,
-    user: { id: user.id, name: user.name, email: user.email, role: user.role, tenantId: user.tenantId, mustChangePassword: user.mustChangePassword },
+    user: { id: user.id, name: user.name, email: user.email, role: user.role, tenantId: user.tenantId, mustChangePassword: user.mustChangePassword, termsVersion: user.termsVersion ?? null },
   };
 }
 
@@ -173,10 +175,20 @@ const routes: FastifyPluginAsyncZod = async (app) => {
     const u = await withSystem((tx) =>
       tx.user.findUniqueOrThrow({
         where: { id: req.user.sub },
-        select: { id: true, name: true, email: true, role: true, tenantId: true, mustChangePassword: true, tenant: { select: { name: true, plan: true, status: true } } },
+        select: { id: true, name: true, email: true, role: true, tenantId: true, mustChangePassword: true, termsVersion: true, tenant: { select: { name: true, plan: true, status: true } } },
       }),
     );
     return u;
+  });
+
+  /** Aceite dos Termos de Uso e da Política de Privacidade (versão vigente), com data e IP na auditoria. */
+  app.post('/accept-terms', { preHandler: app.authenticate, schema: { body: z.object({ version: z.string().max(20) }) } }, async (req) => {
+    if (req.body.version !== LEGAL_VERSION) throw badRequest('Versão dos termos desatualizada. Recarregue a página.');
+    await withSystem(async (tx) => {
+      const u = await tx.user.update({ where: { id: req.user.sub }, data: { termsVersion: LEGAL_VERSION, termsAcceptedAt: new Date() }, select: { tenantId: true } });
+      await audit(tx, { tenantId: u.tenantId, actorType: 'USER', actorId: req.user.sub, action: 'legal.terms_accepted', entity: 'user', entityId: req.user.sub, ip: req.ip, meta: { version: LEGAL_VERSION, via: 'login', ua: req.headers['user-agent']?.slice(0, 160) ?? null } });
+    });
+    return { ok: true, termsVersion: LEGAL_VERSION };
   });
 
   app.post(

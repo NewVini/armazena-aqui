@@ -44,7 +44,7 @@ export interface NewTenant {
   trialEndsAt: Date | null;
   contactPhone?: string | null;
   source: 'site' | 'admin';
-  owner: { name: string; email: string; passwordHash: string; mustChangePassword: boolean };
+  owner: { name: string; email: string; passwordHash: string; mustChangePassword: boolean; termsVersion?: string };
 }
 
 export function createTenantWithOwner(tx: Tx, t: NewTenant) {
@@ -56,7 +56,7 @@ export function createTenantWithOwner(tx: Tx, t: NewTenant) {
       counter: { create: {} },
       templates: { create: { name: DEFAULT_TEMPLATE_NAME, body: DEFAULT_TEMPLATE_BODY, isDefault: true } },
       prices: { create: CATALOG.map((m) => ({ model: m.name, basePrice: m.basePrice })) },
-      users: { create: { name: t.owner.name, email: t.owner.email, role: 'OWNER', passwordHash: t.owner.passwordHash, mustChangePassword: t.owner.mustChangePassword } },
+      users: { create: { name: t.owner.name, email: t.owner.email, role: 'OWNER', passwordHash: t.owner.passwordHash, mustChangePassword: t.owner.mustChangePassword, ...(t.owner.termsVersion ? { termsVersion: t.owner.termsVersion, termsAcceptedAt: new Date() } : {}) } },
     },
   });
 }

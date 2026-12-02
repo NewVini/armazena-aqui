@@ -311,3 +311,59 @@ tr.click{cursor:pointer}tr.click:hover td{background:var(--surface-2)}
 .doc-drop .i{width:26px;height:26px;color:var(--brand)}
 .doc-drop:hover{background:color-mix(in srgb,var(--brand) 8%,var(--surface-2))}
 .doc-full{display:block;max-width:100%;max-height:70vh;margin:0 auto;border-radius:12px}
+
+/* Páginas legais (Termos e Privacidade) */
+.legal{min-height:100vh;background:var(--bg);color:var(--ink)}
+.legal-in{max-width:880px;margin:0 auto;padding-left:max(18px,env(safe-area-inset-left,0px));padding-right:max(18px,env(safe-area-inset-right,0px))}
+.legal-nav{position:sticky;top:env(safe-area-inset-top,0px);z-index:20;background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+.legal-nav-in{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:64px;flex-wrap:wrap}
+.legal-nav nav{display:flex;align-items:center;gap:16px;font-size:14.5px}
+.legal-nav nav a:not(.btn){color:var(--muted);text-decoration:none}
+.legal-nav nav a[aria-current=page]{color:var(--ink);font-weight:600}
+.legal-doc{padding-block:40px 64px;line-height:1.7}
+.legal-kicker{color:var(--brand);font-weight:700;font-size:13px;letter-spacing:.08em;text-transform:uppercase;margin:0}
+.legal-doc h1{font-size:clamp(28px,4vw,40px);font-weight:800;letter-spacing:-.03em;margin:6px 0 4px}
+.legal-meta{color:var(--muted);margin:0 0 22px;font-size:14px}
+.legal-lead{font-size:17px;color:var(--ink)}
+.legal-toc{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:4px 18px;padding:16px 18px;margin:20px 0 8px;border:1px solid var(--line);border-radius:var(--r-lg);background:var(--surface);font-size:14px}
+.legal-toc a{color:var(--muted);text-decoration:none}
+.legal-toc a:hover{color:var(--brand)}
+.legal-doc section{scroll-margin-top:84px;padding-top:18px}
+.legal-doc h2{font-size:20px;font-weight:800;letter-spacing:-.015em;margin:14px 0 6px}
+.legal-doc h3{font-size:16px;margin:14px 0 2px}
+.legal-doc p,.legal-doc li{max-width:72ch}
+.legal-doc ul{padding-left:20px;display:grid;gap:6px}
+.legal-doc a{color:var(--brand)}
+.legal-table{overflow-x:auto;border:1px solid var(--line);border-radius:var(--r);margin:10px 0;background:var(--surface)}
+.legal-table table{width:100%;border-collapse:collapse;font-size:14px;min-width:520px}
+.legal-table th,.legal-table td{padding:10px 12px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top;line-height:1.45}
+.legal-table tr:last-child td{border-bottom:0}
+.legal-foot{border-top:1px solid var(--line);color:var(--muted);font-size:14px}
+.legal-foot-in{display:flex;flex-wrap:wrap;gap:10px 20px;padding-block:24px}
+.legal-foot a{color:inherit}
+
+/* Aviso de cookies */
+.cookie{position:fixed;z-index:80;left:max(16px,env(safe-area-inset-left,0px));bottom:calc(16px + env(safe-area-inset-bottom,0px));width:min(460px,calc(100vw - 32px));background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:var(--r-lg);box-shadow:var(--sh-lg);padding:18px;display:grid;gap:10px;font-size:14px;line-height:1.5}
+.cookie.wide{width:min(560px,calc(100vw - 32px));max-height:min(80vh,640px);overflow:auto}
+.cookie p{margin:0;color:var(--muted)}
+.cookie a{color:var(--brand);font-weight:600}
+.cookie-a{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
+.cookie-l{list-style:none;margin:0;padding:0;display:grid}
+.cookie-l li{display:flex;gap:14px;align-items:flex-start;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--line)}
+.cookie-l li:last-child{border-bottom:0}
+.cookie-l b{margin-right:8px}
+.cookie-l .badge{vertical-align:1px}
+.cookie-l p{margin-top:2px;font-size:13px}
+.cookie .tg:disabled{opacity:.6;cursor:not-allowed}
+@media (max-width:600px){.cookie{left:12px;right:12px;width:auto;bottom:calc(12px + env(safe-area-inset-bottom,0px))}}
+
+/* Aceite dos termos no primeiro acesso */
+.terms-gate{max-width:520px}
+.terms-links{display:grid;gap:6px;margin:14px 0}
+.terms-links a{color:var(--brand);font-weight:600}
+.terms-check{display:flex;gap:10px;align-items:flex-start;padding:12px 14px;border:1px solid var(--line);border-radius:var(--r);cursor:pointer;line-height:1.45}
+.terms-check input{width:18px;height:18px;margin-top:2px;accent-color:var(--brand);flex:none}
+.terms-check a{color:var(--brand);font-weight:600}
+.legal-nav .logo{text-decoration:none;color:var(--ink)}
+.lp .cookie a,.cookie a{color:var(--brand)}
+@media (max-width:600px){.cookie-a{display:grid;grid-template-columns:1fr 1fr}.cookie-a .primary{grid-column:1/-1;order:-1}}

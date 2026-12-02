@@ -1,11 +1,13 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type InputHTMLAttributes } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type InputHTMLAttributes } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import '@fontsource-variable/bricolage-grotesque';
 import '../../styles/landing.css';
 import '../../styles/landing-motion.css';
 import { api, ApiError } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
-import { brl, digits, isValidDocument, maskDocument, maskPhone, onColor } from '../../lib/format';
+import { brl, digits, isValidDocument, maskDocument, maskPhone } from '../../lib/format';
+import { usePublicSite } from '../../lib/theme';
+import { openCookieSettings, readConsent } from '../../lib/consent';
+import { CookieConsent } from '../../components/CookieConsent';
 import { Icon, type IconName } from '../../components/Icon';
 import { HowItWorks } from './HowItWorks';
 import { Orbs } from './Orbs';
@@ -36,14 +38,6 @@ const FALLBACK: Site = {
   subheadline: 'Consulte o IMEI na base nacional, gere o contrato e colete a assinatura do vendedor com selfie em poucos minutos.',
   plans: [],
 };
-const CACHE = 'cs-site';
-const readCache = (): Site | null => {
-  try {
-    return JSON.parse(localStorage.getItem(CACHE) ?? 'null') as Site | null;
-  } catch {
-    return null;
-  }
-};
 
 const PAINS: Array<[IconName, string, string]> = [
   ['alert', 'Aparelho apreendido', 'Se o celular tinha registro de roubo, a polícia leva o aparelho e o dinheiro que você pagou não volta.'],
@@ -72,46 +66,31 @@ const SECURITY: Array<[IconName, string, string]> = [
   ['check', 'Prova da assinatura', 'IP, horário, aparelho e selfie ficam selados no contrato com código de integridade.'],
 ];
 
-function luminance(hex: string) {
-  const n = parseInt(hex.slice(1), 16);
-  const L = (c: number) => ((c /= 255) <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
-  return 0.2126 * L((n >> 16) & 255) + 0.7152 * L((n >> 8) & 255) + 0.0722 * L(n & 255);
-}
 const money = (n: number) => brl(n).replace(',00', '');
 
 export default function Landing({ focusSignup = false }: { focusSignup?: boolean }) {
-  const [site, setSite] = useState<Site>(() => readCache() ?? FALLBACK);
-  const [loaded, setLoaded] = useState(false);
+  const sq = usePublicSite();
+  const site: Site = (sq.data as Site | undefined) ?? FALLBACK;
+  const loaded = sq.isFetched;
+  const [consented, setConsented] = useState(() => !!readConsent());
+  useEffect(() => {
+    const on = () => setConsented(true);
+    window.addEventListener('cs-consent', on);
+    return () => window.removeEventListener('cs-consent', on);
+  }, []);
   const [plan, setPlan] = useState<PlanId | null>(null);
   const [formVisible, setFormVisible] = useState(true);
   const { user } = useAuth();
   const formRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    api<Site>('/api/public/site', { auth: false })
-      .then((s) => {
-        setSite(s);
-        try {
-          localStorage.setItem(CACHE, JSON.stringify(s));
-        } catch {
-          /* navegação privada */
-        }
-      })
-      .catch(() => undefined)
-      .finally(() => setLoaded(true));
-  }, []);
 
   useEffect(() => {
     const prevTitle = document.title;
     document.title = 'Contrato Salvo · Contrato e consulta de IMEI para compra de celular usado';
-    const meta = document.querySelector('meta[name=theme-color]');
-    const prevColor = meta?.getAttribute('content');
-    meta?.setAttribute('content', site.colors.dark);
     return () => {
       document.title = prevTitle;
-      if (prevColor) meta?.setAttribute('content', prevColor);
     };
-  }, [site.colors.dark]);
+  }, []);
 
   useEffect(() => {
     if (focusSignup) formRef.current?.scrollIntoView({ block: 'start' });
@@ -140,20 +119,6 @@ export default function Landing({ focusSignup = false }: { focusSignup?: boolean
     return () => io.disconnect();
   }, []);
 
-  const vars = useMemo(() => {
-    const c = site.colors;
-    const lightBg = luminance(c.background) > 0.4;
-    return {
-      '--p': c.primary,
-      '--on-p': onColor(c.primary),
-      '--d': c.dark,
-      '--on-d': onColor(c.dark),
-      '--bg': c.background,
-      '--ink': lightBg ? '#121722' : '#eef1f6',
-      '--muted': lightBg ? '#5a6272' : '#a5adbb',
-      '--card': lightBg ? '#ffffff' : `color-mix(in srgb, ${c.background} 88%, #ffffff)`,
-    } as CSSProperties;
-  }, [site.colors]);
 
   const goSignup = (p?: PlanId) => {
     if (p) setPlan(p);
@@ -170,7 +135,7 @@ export default function Landing({ focusSignup = false }: { focusSignup?: boolean
   const canSignup = site.signupEnabled && !user;
 
   return (
-    <div className="lp" style={vars} ref={rootRef}>
+    <div className="lp" ref={rootRef}>
       <header className="lp-nav">
         <div className="lp-in lp-nav-in">
           <Link to="/" className="lp-logo" aria-label="Contrato Salvo, início"><span className="lp-mark">CS</span>Contrato Salvo</Link>
@@ -188,7 +153,7 @@ export default function Landing({ focusSignup = false }: { focusSignup?: boolean
       </header>
 
       <section className="lp-hero">
-        <Orbs set="hero" />
+        <Orbs set="hero" tone="on-p" />
         <div className="lp-in lp-hero-in">
           <div className="lp-hero-copy">
             <span className="lp-eyebrow">Para lojas que compram celular usado</span>
@@ -362,12 +327,16 @@ export default function Landing({ focusSignup = false }: { focusSignup?: boolean
         <div className="lp-in lp-foot-in">
           <span className="lp-logo"><span className="lp-mark">CS</span>Contrato Salvo</span>
           <span>© {new Date().getFullYear()} Contrato Salvo</span>
+          <Link to="/termos">Termos de Uso</Link>
+          <Link to="/privacidade">Privacidade</Link>
+          <button className="link" onClick={openCookieSettings}>Preferências de cookies</button>
           {wa && <a href={wa} target="_blank" rel="noopener noreferrer">WhatsApp</a>}
           <Link to="/login">Entrar</Link>
         </div>
       </footer>
 
-      {canSignup && !formVisible && (
+      <CookieConsent />
+      {canSignup && !formVisible && consented && (
         <div className="lp-sticky" role="region" aria-label="Criar conta">
           <span>{price != null ? <><b>{money(price)}</b>/mês{trial ? ` · ${trial} dias grátis` : ''}</> : trial ? <><b>{trial} dias grátis</b> · sem cartão</> : 'Crie sua conta'}</span>
           <button className="lp-btn primary" onClick={() => goSignup()}>{trial ? 'Testar grátis' : 'Criar conta'}</button>
@@ -418,6 +387,8 @@ function SignupCard({ site, loaded, plan, setPlan }: { site: Site; loaded: boole
   const t0 = useRef(Date.now());
   const [step, setStep] = useState<1 | 2>(1);
   const [f, setF] = useState({ name: '', phone: '', email: '', password: '', storeName: '', cnpj: '', city: '', website: '' });
+  const [terms, setTerms] = useState(false);
+  const [termsErr, setTermsErr] = useState('');
   const [errors, setErrors] = useState<Partial<Record<keyof typeof f, string>>>({});
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -453,7 +424,8 @@ function SignupCard({ site, loaded, plan, setPlan }: { site: Site; loaded: boole
     if (!isValidDocument(f.cnpj)) e.cnpj = 'CPF ou CNPJ inválido';
     if (f.city.trim().length < 2) e.city = 'Informe a cidade';
     setErrors(e);
-    return !Object.keys(e).length;
+    setTermsErr(terms ? '' : 'Para criar a conta, aceite os Termos de Uso e a Política de Privacidade');
+    return !Object.keys(e).length && terms;
   };
 
   const submit = async (ev: FormEvent) => {
@@ -471,7 +443,7 @@ function SignupCard({ site, loaded, plan, setPlan }: { site: Site; loaded: boole
     try {
       await api('/api/public/signup', {
         auth: false,
-        body: { ...f, email: f.email.trim(), plan: site.showPricing ? plan : undefined, elapsedMs: Date.now() - t0.current },
+        body: { ...f, email: f.email.trim(), plan: site.showPricing ? plan : undefined, elapsedMs: Date.now() - t0.current, acceptTerms: true },
       });
       await login(f.email.trim(), f.password);
       nav('/', { replace: true, state: { welcome: true } });
@@ -535,6 +507,15 @@ function SignupCard({ site, loaded, plan, setPlan }: { site: Site; loaded: boole
         <label htmlFor="su-website">Site</label>
         <input id="su-website" name="website" tabIndex={-1} autoComplete="off" value={f.website} onChange={(e) => up('website', e.target.value)} />
       </div>
+      {step === 2 && (
+        <>
+          <label className="lp-terms">
+            <input type="checkbox" checked={terms} onChange={(e) => { setTerms(e.target.checked); if (e.target.checked) setTermsErr(''); }} aria-describedby={termsErr ? 'su-terms-e' : undefined} />
+            <span>Li e aceito os <a href="/termos" target="_blank" rel="noopener">Termos de Uso</a> e a <a href="/privacidade" target="_blank" rel="noopener">Política de Privacidade</a>, inclusive o tratamento de dados descrito nela.</span>
+          </label>
+          {termsErr && <span className="lp-err" id="su-terms-e">{termsErr}</span>}
+        </>
+      )}
       {error && <p className="lp-alert" role="alert">{error}</p>}
       <div className="lp-actions">
         {step === 2 && <button type="button" className="lp-btn outline" onClick={() => setStep(1)}>Voltar</button>}
@@ -543,7 +524,7 @@ function SignupCard({ site, loaded, plan, setPlan }: { site: Site; loaded: boole
           {!busy && <Icon name="arrow" />}
         </button>
       </div>
-      <p className="lp-legal">{trial ? 'Sem cartão de crédito. ' : ''}Ao criar a conta você concorda com o uso dos seus dados para operar a plataforma, conforme a LGPD.</p>
+      <p className="lp-legal">{trial ? 'Sem cartão de crédito. ' : ''}Seus dados são tratados conforme a <a href="/privacidade" target="_blank" rel="noopener">Política de Privacidade</a> (LGPD).</p>
     </form>
   );
 }

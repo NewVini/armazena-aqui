@@ -12,6 +12,7 @@ interface AuthCtx {
   logout: () => Promise<void>;
   can: (min: Role) => boolean;
   markPasswordChanged: () => void;
+  markTermsAccepted: (version: string) => void;
 }
 
 const Ctx = createContext<AuthCtx | null>(null);
@@ -55,6 +56,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       logout,
       can: (min) => !!user && RANK[user.role] >= RANK[min],
       markPasswordChanged: () => setUser(null),
+      markTermsAccepted: (version: string) => setUser((u) => (u ? { ...u, termsVersion: version } : u)),
     }),
     [user, ready, login, logout],
   );

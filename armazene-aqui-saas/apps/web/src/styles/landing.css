@@ -1,7 +1,7 @@
 /* Página pública. Cores vêm do admin (--p principal, --d fundo escuro, --bg fundo da página); o resto é derivado. */
 .lp{--r:20px;--line:color-mix(in srgb,var(--ink) 11%,transparent);--p-text:color-mix(in srgb,var(--p) 72%,var(--ink));--p-on-d:color-mix(in srgb,var(--p) 78%,var(--on-d));
   min-height:100vh;background:var(--bg);color:var(--ink);font:16px/1.6 'Inter Variable',Inter,system-ui,-apple-system,'Segoe UI',sans-serif;overflow-x:clip}
-.lp h1,.lp h2,.lp h3{font-family:'Bricolage Grotesque Variable','Inter Variable',system-ui,sans-serif;letter-spacing:-.02em;text-wrap:balance;margin:0}
+.lp h1,.lp h2,.lp h3{font-family:var(--font);letter-spacing:-.02em;text-wrap:balance;margin:0}
 .lp :where(p){margin:0}
 .lp a{color:inherit}
 .lp .i{width:18px;height:18px}
@@ -24,7 +24,7 @@
 /* Navegação */
 .lp-nav{position:sticky;top:env(safe-area-inset-top,0px);z-index:30;background:color-mix(in srgb,var(--d) 90%,transparent);backdrop-filter:blur(14px);color:var(--on-d);border-bottom:1px solid color-mix(in srgb,var(--on-d) 9%,transparent)}
 .lp-nav-in{display:flex;align-items:center;gap:28px;height:68px}
-.lp-logo{display:inline-flex;align-items:center;gap:10px;font:700 18px/1 'Bricolage Grotesque Variable',system-ui,sans-serif;text-decoration:none;letter-spacing:-.01em}
+.lp-logo{display:inline-flex;align-items:center;gap:10px;font:700 18px/1 var(--font);text-decoration:none;letter-spacing:-.01em}
 .lp-mark{width:34px;height:34px;border-radius:10px;background:var(--p);color:var(--on-p);display:grid;place-items:center;font:800 14px/1 'Inter Variable',system-ui,sans-serif;flex:none}
 .lp-mark.sm{width:24px;height:24px;border-radius:7px;font-size:10px}
 .lp-links{display:flex;gap:22px;font-size:15px}
@@ -88,7 +88,7 @@
 .lp-steps{list-style:none;padding:0;margin:36px 0 0;display:grid;gap:26px}
 .lp-steps li{display:grid;grid-template-columns:44px minmax(0,1fr);gap:16px;position:relative}
 .lp-steps li:not(:last-child)::after{content:"";position:absolute;left:21px;top:48px;bottom:-22px;width:2px;background:var(--line)}
-.lp-step-n{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;background:color-mix(in srgb,var(--p) 14%,var(--card));color:var(--p-text);font:700 18px/1 'Bricolage Grotesque Variable',system-ui,sans-serif}
+.lp-step-n{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;background:color-mix(in srgb,var(--p) 14%,var(--card));color:var(--p-text);font:700 18px/1 var(--font)}
 .lp-steps h3{display:flex;align-items:center;gap:8px;font-size:20px;margin-top:8px}
 .lp-steps h3 .i{color:var(--p-text)}
 .lp-steps p{color:var(--muted);margin-top:6px!important;max-width:52ch}
@@ -98,7 +98,7 @@
 .lp-screen{height:100%;border-radius:34px;background:#fff;color:#141922;padding:26px 18px 18px;display:flex;flex-direction:column;gap:9px;overflow:hidden;font-size:12.5px}
 .lp-ph-top{display:flex;align-items:center;gap:8px;font-size:13px}
 .lp-ph-label{color:#6b7280;margin-top:6px!important;font-size:11.5px;text-transform:uppercase;letter-spacing:.06em;font-weight:600}
-.lp-ph-num{font:700 17px/1.2 'Bricolage Grotesque Variable',system-ui,sans-serif}
+.lp-ph-num{font:700 17px/1.2 var(--font)}
 .lp-ph-doc{display:grid;gap:6px;padding:12px;border-radius:12px;background:#f3f4f6}
 .lp-ph-doc i{display:block;height:6px;border-radius:4px;background:#d9dde3}
 .lp-ph-doc i.s{width:62%}
@@ -135,7 +135,7 @@
 .lp-plan h3{font-size:22px}
 .lp-plan-d{color:var(--muted);font-size:14.5px;min-height:2.9em}
 .lp-price{display:flex;align-items:baseline;gap:4px;margin:6px 0 4px!important}
-.lp-price b{font:700 44px/1 'Bricolage Grotesque Variable',system-ui,sans-serif;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+.lp-price b{font:700 44px/1 var(--font);letter-spacing:-.03em;font-variant-numeric:tabular-nums}
 .lp-price span{color:var(--muted)}
 .lp-plan ul{list-style:none;padding:0;margin:6px 0 14px;display:grid;gap:9px;font-size:15px}
 .lp-plan li{display:flex;gap:9px;align-items:flex-start}
@@ -216,7 +216,7 @@
 .lp-calc-out{display:grid;gap:12px;background:color-mix(in srgb,var(--on-d) 6%,transparent);border:1px solid color-mix(in srgb,var(--on-d) 12%,transparent);border-radius:22px;padding:24px}
 .lp-calc-out>div{display:grid;gap:2px;padding-bottom:12px;border-bottom:1px solid color-mix(in srgb,var(--on-d) 12%,transparent)}
 .lp-calc-out>div span{font-size:14px;color:color-mix(in srgb,var(--on-d) 70%,transparent)}
-.lp-calc-out>div b{font:700 clamp(26px,3vw,34px)/1.1 'Bricolage Grotesque Variable',system-ui,sans-serif;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+.lp-calc-out>div b{font:700 clamp(26px,3vw,34px)/1.1 var(--font);font-variant-numeric:tabular-nums;letter-spacing:-.02em}
 .lp-calc-out>div small{font-size:13px;color:color-mix(in srgb,var(--on-d) 62%,transparent)}
 .lp-calc-out>div.hl b{color:var(--p-on-d)}
 .lp-calc-out>div.hl{border-bottom:0}
@@ -263,3 +263,34 @@
   .lp-offer span{font-size:13px}
 }
 .lp-plan-pick.span{grid-column:1/-1}
+
+/* ---------- Tema do painel (mesmos tokens do dashboard, gerenciados no admin) ---------- */
+.lp{--p:var(--brand);--on-p:var(--on-brand);--d:var(--accent);--on-d:#fff;--card:var(--surface);font-family:var(--font);font-size:var(--fs-md)}
+.lp h1,.lp h2{font-weight:800;letter-spacing:-.03em}
+.lp h3{font-weight:700;letter-spacing:-.015em}
+.lp-card,.lp-feat,.lp-pain,.lp-plan,.lp-quote,.lp-compare{border-radius:var(--r-lg);box-shadow:var(--sh)}
+.lp-btn{border-radius:var(--r)}
+/* Barra do topo igual à do painel */
+.lp-nav{background:color-mix(in srgb,var(--bg) 88%,transparent);color:var(--ink);border-bottom:1px solid var(--line)}
+.lp-links a{color:var(--muted)}
+.lp-links a:hover{color:var(--ink)}
+.lp-nav .lp-btn.ghost{color:var(--ink);border-color:var(--line);background:var(--surface)}
+.lp-mark{border-radius:10px}
+/* Topo na cor da marca, como o cartão de boas-vindas do painel */
+.lp-hero{--d:var(--p);--on-d:var(--on-p);color:var(--on-p);background:
+  radial-gradient(900px 520px at 88% -12%,rgb(255 255 255 / .16),transparent 62%),
+  radial-gradient(700px 420px at -8% 112%,rgb(0 0 0 / .10),transparent 60%),
+  radial-gradient(rgb(255 255 255 / .10) 1px,transparent 1.2px) 0 0/22px 22px,
+  var(--p)}
+.lp-hero .lp-eyebrow::before{background:var(--on-p)}
+.lp-hero .lp-checks .i{background:var(--on-p);color:var(--p)}
+.lp-hero .lp-offer span:first-child{background:var(--on-p);color:var(--p)}
+.lp-hero .lp-trust .i{color:var(--on-p)}
+.lp-hero .lp-card{box-shadow:var(--sh-lg)}
+/* Seções escuras na cor escura do tema (a mesma dos botões escuros do painel) */
+.lp-dark,.lp-calc-sec,.lp-foot,.lp-sticky{--on-d:#fff}
+.lp-legal-links{display:flex;gap:14px;flex-wrap:wrap}
+.lp-foot .link{color:inherit;font:inherit;background:none;border:0;padding:0;cursor:pointer;text-decoration:underline}
+.lp-terms{display:flex;gap:10px;align-items:flex-start;margin-top:14px;font-size:14px;line-height:1.45;color:var(--ink);cursor:pointer}
+.lp-terms input{width:18px;height:18px;margin-top:1px;accent-color:var(--p);flex:none}
+.lp-terms a{color:var(--p-text);font-weight:600}

@@ -2,6 +2,8 @@ import { lazy, Suspense, type ReactNode } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { useAuth } from './lib/auth';
 import { BrandingProvider } from './lib/branding';
+import { PlatformThemeProvider, usePublicSite } from './lib/theme';
+import { TermsGate } from './components/TermsGate';
 import { Layout } from './components/Layout';
 import { Spinner } from './components/ui';
 
@@ -25,15 +27,19 @@ const SitePage = lazy(() => import('./pages/admin/Site'));
 const Integrations = lazy(() => import('./pages/admin/Integrations'));
 const Billing = lazy(() => import('./pages/admin/Billing'));
 const Landing = lazy(() => import('./pages/public/Landing'));
+const Legal = lazy(() => import('./pages/public/Legal'));
 const Sign = lazy(() => import('./pages/public/Sign'));
 
 function Protected({ children }: { children: ReactNode }) {
   const { user, ready } = useAuth();
+  const legalVersion = usePublicSite().data?.legalVersion;
   const loc = useLocation();
   if (!ready) return <Spinner />;
   // Visitante na raiz vê a página de apresentação e cadastro; nas demais rotas, vai para o login.
   if (!user) return loc.pathname === '/' ? <Landing /> : <Navigate to="/login" replace state={{ from: loc.pathname }} />;
   if (user.mustChangePassword && loc.pathname !== '/senha') return <Navigate to="/senha" replace />;
+  // Termos e Política em versão nova: aceite antes de usar o painel.
+  if (legalVersion && user.termsVersion !== legalVersion && !user.mustChangePassword) return <TermsGate version={legalVersion} />;
   return <>{children}</>;
 }
 
@@ -44,12 +50,15 @@ function Home() {
 
 export function App() {
   return (
+    <PlatformThemeProvider>
     <Suspense fallback={<Spinner />}>
       <Routes>
         <Route path="/login" element={<Login />} />
         <Route path="/assinar/:token" element={<Sign />} />
         <Route path="/cadastro" element={<Landing focusSignup />} />
         <Route path="/site" element={<Landing />} />
+        <Route path="/termos" element={<Legal kind="termos" />} />
+        <Route path="/privacidade" element={<Legal kind="privacidade" />} />
         <Route
           element={
             <Protected>
@@ -80,5 +89,6 @@ export function App() {
         </Route>
       </Routes>
     </Suspense>
+    </PlatformThemeProvider>
   );
 }

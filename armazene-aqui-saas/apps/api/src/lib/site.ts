@@ -22,6 +22,20 @@ export const siteSchema = z.object({
   trialDays: z.number().int().min(0).max(60),
   defaultPlan: z.enum(PLAN_IDS),
   colors: z.object({ primary: hex, dark: hex, background: hex }),
+  /** Tema do site e do painel: segue o aparelho, sempre claro ou sempre escuro. */
+  themeMode: z.enum(['system', 'light', 'dark']).default('system'),
+  /** Quem responde pelos dados (aparece nos Termos e na Política de Privacidade). */
+  legal: z
+    .object({
+      company: z.string().trim().max(160),
+      document: z.string().trim().max(18),
+      address: z.string().trim().max(200),
+      email: z.string().trim().max(160),
+      dpoName: z.string().trim().max(120),
+      dpoEmail: z.string().trim().max(160),
+      forumCity: z.string().trim().max(80),
+    })
+    .default({ company: 'Contrato Salvo', document: '', address: '', email: '', dpoName: '', dpoEmail: '', forumCity: '' }),
   headline: z.string().trim().min(10).max(120),
   subheadline: z.string().trim().min(10).max(300),
   /** WhatsApp de vendas (DDD + número). Vazio esconde o botão. */
@@ -44,7 +58,9 @@ export const DEFAULT_SITE: Site = {
   signupEnabled: true,
   trialDays: 14,
   defaultPlan: 'PRO',
-  colors: { primary: '#FF7A00', dark: '#0E1726', background: '#F6F7F9' },
+  colors: { primary: '#FF7A00', dark: '#1F2937', background: '#F3F4F7' },
+  themeMode: 'system',
+  legal: { company: 'Contrato Salvo', document: '', address: '', email: '', dpoName: '', dpoEmail: '', forumCity: '' },
   headline: 'Proteja sua loja em cada celular usado que você compra',
   subheadline:
     'Consulte o IMEI na base nacional, gere o contrato e colete a assinatura do vendedor com selfie em poucos minutos. Cada compra fica documentada para provar a boa-fé da sua loja.',

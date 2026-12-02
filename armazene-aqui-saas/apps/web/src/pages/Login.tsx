@@ -3,6 +3,7 @@ import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../lib/auth';
 import { ApiError } from '../lib/api';
 import { Alert, Button, TextField } from '../components/ui';
+import { CookieConsent } from '../components/CookieConsent';
 
 export default function Login() {
   const { user, login } = useAuth();
@@ -40,8 +41,10 @@ export default function Login() {
         {error && <Alert tone="bad" icon="alert" title={error} />}
         <Button type="submit" variant="primary" wide loading={busy} style={{ marginTop: 16 }}>Entrar</Button>
         <p className="hint" style={{ textAlign: 'center' }}>Conexão protegida. Após várias tentativas erradas o acesso é bloqueado por alguns minutos.</p>
+        <p className="hint" style={{ textAlign: 'center', marginTop: 10 }}><Link to="/termos">Termos de Uso</Link> · <Link to="/privacidade">Política de Privacidade</Link></p>
         <p style={{ textAlign: 'center', margin: '14px 0 0', fontSize: 14.5 }}>Ainda não tem conta? <Link to="/cadastro" style={{ fontWeight: 600, color: 'var(--brand-ink, inherit)' }}>Criar conta grátis</Link></p>
       </form>
+      <CookieConsent />
     </div>
   );
 }

@@ -11,6 +11,7 @@ import { audit } from '../lib/audit.js';
 import { badRequest, conflict, forbidden } from '../lib/errors.js';
 import { getSite, PLAN_IDS } from '../lib/site.js';
 import { parseStoreDocument } from '../lib/document.js';
+import { LEGAL_VERSION } from '../lib/legal.js';
 import { ARGON, passwordSchema } from './auth.routes.js';
 import { createTenantWithOwner, uniqueSlug } from '../services/tenant.service.js';
 
@@ -18,7 +19,7 @@ const routes: FastifyPluginAsyncZod = async (app) => {
   app.get('/site', async (_req, reply) => {
     const s = await getSite();
     reply.header('cache-control', 'public, max-age=60');
-    return { ...s, plans: s.showPricing ? s.plans.filter((p) => p.enabled) : [] };
+    return { ...s, legalVersion: LEGAL_VERSION, plans: s.showPricing ? s.plans.filter((p) => p.enabled) : [] };
   });
 
   app.post(
@@ -34,6 +35,7 @@ const routes: FastifyPluginAsyncZod = async (app) => {
           phone: z.string().trim().max(20),
           email: z.string().trim().email('E-mail inválido').max(160),
           password: passwordSchema,
+          acceptTerms: z.literal(true, { errorMap: () => ({ message: 'Aceite os Termos de Uso e a Política de Privacidade' }) }),
           plan: z.enum(PLAN_IDS).optional(),
           website: z.string().max(200).optional(), // campo-isca: invisível para pessoas
           elapsedMs: z.number().int().min(0).max(86_400_000).optional(),
@@ -71,9 +73,10 @@ const routes: FastifyPluginAsyncZod = async (app) => {
           trialEndsAt: site.trialDays ? new Date(Date.now() + site.trialDays * 86_400_000) : null,
           contactPhone: phone,
           source: 'site',
-          owner: { name: b.name, email, passwordHash, mustChangePassword: false },
+          owner: { name: b.name, email, passwordHash, mustChangePassword: false, termsVersion: LEGAL_VERSION },
         });
         await audit(tx, { tenantId: t.id, actorType: 'SYSTEM', action: 'tenant.signup', entity: 'tenant', entityId: t.id, ip: req.ip, meta: { plan, trialDays: site.trialDays } });
+        await audit(tx, { tenantId: t.id, actorType: 'SYSTEM', action: 'legal.terms_accepted', entity: 'user', ip: req.ip, meta: { version: LEGAL_VERSION, via: 'signup', email: email.replace(/^(.{2}).*@/, '$1***@') } });
       }, 30_000);
       return { ok: true, trialDays: site.trialDays };
     },

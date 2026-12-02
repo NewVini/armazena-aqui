@@ -1,7 +1,8 @@
 import { useEffect, useState, type CSSProperties } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError } from '../../lib/api';
-import { brl, onColor } from '../../lib/format';
+import { brl, maskDocument, onColor } from '../../lib/format';
+import type { PublicSite } from '../../lib/theme';
 import { Button, Card, PageHead, SelectField, Spinner, TextArea, TextField, Toggle, useToast } from '../../components/ui';
 
 type PlanId = 'ESSENCIAL' | 'PRO' | 'REDE';
@@ -14,18 +15,20 @@ interface Site {
   colors: { primary: string; dark: string; background: string };
   headline: string;
   subheadline: string;
+  themeMode: 'system' | 'light' | 'dark';
+  legal: { company: string; document: string; address: string; email: string; dpoName: string; dpoEmail: string; forumCity: string };
   whatsapp: string;
   testimonials: Array<{ name: string; role: string; text: string }>;
   plans: Plan[];
 }
 
 const COLORS: Array<[keyof Site['colors'], string, string]> = [
-  ['primary', 'Cor principal', 'Botões, destaques e o selo dos planos.'],
-  ['dark', 'Fundo do topo', 'Topo da página, seção de segurança e rodapé.'],
-  ['background', 'Fundo da página', 'Fundo das seções claras.'],
+  ['primary', 'Cor principal', 'Botões, destaques, topo do site e do painel.'],
+  ['dark', 'Cor escura', 'Seções escuras do site, rodapé e botões escuros do painel.'],
+  ['background', 'Fundo (modo claro)', 'Fundo do site e do painel no modo claro.'],
 ];
 const PRESETS: Array<[string, Site['colors']]> = [
-  ['Laranja e grafite', { primary: '#FF7A00', dark: '#0E1726', background: '#F6F7F9' }],
+  ['Laranja e grafite', { primary: '#FF7A00', dark: '#1F2937', background: '#F3F4F7' }],
   ['Azul', { primary: '#2563EB', dark: '#0B1530', background: '#F5F7FB' }],
   ['Verde', { primary: '#16A34A', dark: '#0C1F17', background: '#F4F8F5' }],
   ['Roxo', { primary: '#7C3AED', dark: '#160F2E', background: '#F7F5FC' }],
@@ -52,6 +55,8 @@ export default function SitePage() {
     try {
       await api('/api/admin/site', { method: 'PUT', body: { ...f, testimonials: f.testimonials.filter((t) => t.name.trim() && t.text.trim()), plans: f.plans.map((p) => ({ ...p, features: p.features.map((x) => x.trim()).filter(Boolean) })) } });
       toast('Página atualizada. Já está no ar.');
+      // O tema vale para o painel também: aplica na hora (a rota pública tem cache de 60 s no navegador).
+      qc.setQueryData<PublicSite>(['public-site'], (old) => old && { ...old, colors: f.colors, themeMode: f.themeMode, legal: f.legal });
       await qc.invalidateQueries({ queryKey: ['admin-site'] });
     } catch (e) {
       toast(e instanceof ApiError ? (e.details ? 'Confira os campos: há algum valor inválido.' : e.message) : 'Erro ao salvar', true);
@@ -99,6 +104,20 @@ export default function SitePage() {
             </div>
           </Card>
 
+          <Card title="Dados legais (Termos e Política de Privacidade)" action={<span className="row" style={{ gap: 10 }}><a className="link" href="/termos" target="_blank" rel="noopener">Ver Termos</a><a className="link" href="/privacidade" target="_blank" rel="noopener">Ver Política</a></span>}>
+            {(!f.legal.document || !f.legal.dpoEmail) && <p className="hint err" style={{ marginTop: 0 }}>Preencha CNPJ e e-mail do encarregado: a LGPD exige que o titular saiba quem trata os dados e como falar com o encarregado.</p>}
+            <div className="fgrid">
+              <TextField label="Empresa responsável (razão social)" span maxLength={160} value={f.legal.company} onChange={(e) => set('legal', { ...f.legal, company: e.target.value })} />
+              <TextField label="CNPJ ou CPF" maxLength={18} value={f.legal.document} onChange={(e) => set('legal', { ...f.legal, document: maskDocument(e.target.value) })} />
+              <TextField label="E-mail de contato" type="email" maxLength={160} value={f.legal.email} onChange={(e) => set('legal', { ...f.legal, email: e.target.value })} />
+              <TextField label="Endereço" span maxLength={200} value={f.legal.address} onChange={(e) => set('legal', { ...f.legal, address: e.target.value })} />
+              <TextField label="Encarregado de dados (DPO)" maxLength={120} value={f.legal.dpoName} onChange={(e) => set('legal', { ...f.legal, dpoName: e.target.value })} />
+              <TextField label="E-mail do encarregado" type="email" maxLength={160} value={f.legal.dpoEmail} onChange={(e) => set('legal', { ...f.legal, dpoEmail: e.target.value })} />
+              <TextField label="Foro (cidade/UF)" maxLength={80} placeholder="Fortaleza/CE" value={f.legal.forumCity} onChange={(e) => set('legal', { ...f.legal, forumCity: e.target.value })} />
+            </div>
+            <p className="hint">O texto dos Termos e da Política é uma base completa da LGPD. Revise com um advogado antes de considerar definitivo.</p>
+          </Card>
+
           <Card title="Contato e depoimentos">
             <TextField label="WhatsApp de vendas" inputMode="tel" placeholder="85999990000" value={f.whatsapp} onChange={(e) => set('whatsapp', e.target.value.replace(/\D/g, '').slice(0, 13))} hint={f.whatsapp ? 'Aparece como botão flutuante e nas dúvidas da página.' : 'Vazio, o botão de WhatsApp não aparece.'} />
             <div className="sep" />
@@ -142,7 +161,14 @@ export default function SitePage() {
         </div>
 
         <div className="sticky grid" style={{ alignContent: 'start' }}>
-          <Card title="Cores">
+          <Card title="Tema do site e do painel">
+            <p className="hint" style={{ marginTop: 0 }}>Vale para o site, o login, o painel da plataforma e as lojas que não escolheram cores próprias.</p>
+            <div className="label">Modo de cor</div>
+            <div className="chips" role="radiogroup" aria-label="Modo de cor" style={{ marginBottom: 14 }}>
+              {([['system', 'Automático (do aparelho)'], ['light', 'Sempre claro'], ['dark', 'Sempre escuro']] as const).map(([k, l]) => (
+                <button key={k} type="button" className="chip" role="radio" aria-checked={f.themeMode === k} onClick={() => set('themeMode', k)}>{l}</button>
+              ))}
+            </div>
             <div className="sw" style={{ marginBottom: 14 }}>
               {PRESETS.map(([l, p]) => (
                 <button key={l} className="swb" title={l} aria-label={`Combinação ${l}`} aria-pressed={p.primary === c.primary && p.dark === c.dark && p.background === c.background} style={{ background: `linear-gradient(135deg, ${p.dark} 0 50%, ${p.primary} 50% 100%)` }} onClick={() => set('colors', p)} />

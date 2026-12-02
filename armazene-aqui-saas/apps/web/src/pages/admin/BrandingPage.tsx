@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { api, ApiError } from '../../lib/api';
-import { applyBrandColors, useBranding } from '../../lib/branding';
+import { applyBrandColors, hasCustomColors, useBranding } from '../../lib/branding';
+import { restorePlatformTheme } from '../../lib/theme';
 import { initials, maskDocument, onColor } from '../../lib/format';
 import { Badge, Button, Card, Confirm, Field, Modal, PageHead, TextField, Toggle, useToast } from '../../components/ui';
 import type { StoreEntity } from '../../lib/branding';
@@ -20,7 +21,7 @@ export default function BrandingPage() {
   // Pré-visualização ao vivo; ao sair sem salvar, as cores salvas voltam.
   useEffect(() => {
     applyBrandColors(form.primaryColor, form.accentColor);
-    return () => applyBrandColors(b.primaryColor, b.accentColor);
+    return () => (hasCustomColors(b) ? applyBrandColors(b.primaryColor, b.accentColor) : restorePlatformTheme());
   }, [form.primaryColor, form.accentColor, b.primaryColor, b.accentColor]);
 
   const co = (k: keyof typeof form.company, v: string) => setForm((f) => ({ ...f, company: { ...f.company, [k]: v } }));
@@ -51,7 +52,7 @@ export default function BrandingPage() {
   return (
     <>
       <PageHead title="Marca e aparência" sub="Nome, logo e cores. Aparecem em todo o sistema e na tela de assinatura do cliente."
-        actions={<><Button onClick={() => setForm((f) => ({ ...f, primaryColor: '#FF7A00', accentColor: '#1F2937' }))}>Restaurar cores padrão</Button><Button variant="primary" loading={busy} onClick={save}>Salvar</Button></>} />
+        actions={<><Button onClick={() => setForm((f) => ({ ...f, primaryColor: '#FF7A00', accentColor: '#1F2937' }))}>Usar cores da plataforma</Button><Button variant="primary" loading={busy} onClick={save}>Salvar</Button></>} />
       <div className="grid gm">
         <Card title="Identidade">
           <TextField label="Nome exibido" value={form.displayName} maxLength={60} onChange={(e) => setForm({ ...form, displayName: e.target.value })} />

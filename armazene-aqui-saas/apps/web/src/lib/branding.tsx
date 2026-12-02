@@ -3,6 +3,12 @@ import { useQuery } from '@tanstack/react-query';
 import { api } from './api';
 import { useAuth } from './auth';
 import { onColor } from './format';
+import { restorePlatformTheme } from './theme';
+
+/** Cores de fábrica da marca da loja: loja que nunca mudou segue o tema da plataforma. */
+const FACTORY = { primary: '#ff7a00', accent: '#1f2937' };
+export const hasCustomColors = (b: Pick<Branding, 'primaryColor' | 'accentColor'>) =>
+  b.primaryColor.toLowerCase() !== FACTORY.primary || b.accentColor.toLowerCase() !== FACTORY.accent;
 
 export interface Branding {
   displayName: string;
@@ -40,9 +46,11 @@ export function BrandingProvider({ children }: { children: ReactNode }) {
   const q = useQuery({ queryKey: ['branding'], queryFn: () => api<Branding>('/api/branding'), enabled: !!user?.tenantId, staleTime: 5 * 60_000 });
   const b = q.data ?? DEFAULT;
   useEffect(() => {
-    applyBrandColors(b.primaryColor, b.accentColor);
+    if (q.data && hasCustomColors(q.data)) applyBrandColors(q.data.primaryColor, q.data.accentColor);
+    else restorePlatformTheme();
     document.title = b.displayName;
-  }, [b.primaryColor, b.accentColor, b.displayName]);
+    return () => restorePlatformTheme();
+  }, [q.data, b.displayName]);
   return <Ctx.Provider value={b}>{children}</Ctx.Provider>;
 }
 

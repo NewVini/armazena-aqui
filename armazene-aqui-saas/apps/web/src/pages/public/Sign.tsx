@@ -118,6 +118,7 @@ export default function Sign() {
               <div className="contract-txt">{d.text}</div>
             </details>
             <label className="chk"><input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} /> {d.consentText}</label>
+            <p className="hint" style={{ marginTop: 6 }}>Seus dados e sua imagem são tratados pela loja conforme a LGPD. Veja a <a href="/privacidade" target="_blank" rel="noopener">Política de Privacidade</a> e seus direitos.</p>
             <Button variant="primary" wide disabled={!agree} onClick={() => setScreen('selfie')} style={{ marginTop: 'auto' }}>Continuar</Button>
           </>
         )}

@@ -103,17 +103,18 @@ const routes: FastifyPluginAsyncZod = async (app) => {
 
   app.put(
     '/:id',
-    { schema: { params: idParam, body: z.object({ name, description: z.string().trim().max(200).default(''), body: z.string().trim().min(50, 'O texto está curto demais').max(MAX_TEMPLATE_LENGTH), active: z.boolean() }) } },
+    { schema: { params: idParam, body: z.object({ name, description: z.string().trim().max(200).default(''), body: z.string().trim().min(50, 'O texto está curto demais').max(MAX_TEMPLATE_LENGTH), active: z.boolean(), force: z.boolean().default(false) }) } },
     async (req) => {
       const cur = await find(req.params.id);
-      const { body, active } = req.body;
+      const { force, ...data } = req.body;
+      const { body, active } = data;
       const p = problems(body);
       if (p.unknown.length) throw badRequest(`Variáveis desconhecidas: ${p.unknown.join(', ')}`, p);
-      // Sem esses dados o contrato não identifica quem vende, o que vende e por quanto.
-      if (active && p.missing.length) throw badRequest(`Para publicar, inclua no texto: ${p.missing.map((m) => m.label).join(', ')}.`, p);
+      // Sem esses dados o contrato não identifica quem vende, o que vende e por quanto: publica só com confirmação (ex.: checklist).
+      if (active && p.missing.length && !force) throw badRequest(`Para publicar, inclua no texto: ${p.missing.map((m) => m.label).join(', ')}.`, p);
       const changed = body !== cur.body;
-      const t = await withSystem((tx) => tx.platformTemplate.update({ where: { id: cur.id }, data: { ...req.body, ...(changed && { version: { increment: 1 } }) } }));
-      await log(req, active === cur.active ? 'updated' : active ? 'published' : 'unpublished', t.id, { name: t.name, version: t.version, textChanged: changed });
+      const t = await withSystem((tx) => tx.platformTemplate.update({ where: { id: cur.id }, data: { ...data, ...(changed && { version: { increment: 1 } }) } }));
+      await log(req, active === cur.active ? 'updated' : active ? 'published' : 'unpublished', t.id, { name: t.name, version: t.version, textChanged: changed, missing: p.missing.map((m) => m.key).join(',') });
       return { ok: true, version: t.version, active: t.active };
     },
   );

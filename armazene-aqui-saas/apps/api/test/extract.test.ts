@@ -50,8 +50,9 @@ test('bomba de zip, zip que não é Word e arquivo corrompido são recusados', a
 });
 test('PDF com texto é lido; PDF quebrado ou sem texto é recusado com explicação', async () => {
   const make = (f: (d: PDFKit.PDFDocument) => void) => new Promise<Buffer>((res) => { const d = new PDFDocument(); const c: Buffer[] = []; d.on('data', (x: Buffer) => c.push(x)); d.on('end', () => res(Buffer.concat(c))); f(d); d.end(); });
-  const r = await extractContract(await make((d) => d.text('CONTRATO DE COMPRA E VENDA\n\nO vendedor {{vendedor_nome}} declara ser o legítimo proprietário do aparelho descrito neste instrumento e recebe o valor ajustado.')));
+  const r = await extractContract(await make((d) => d.text('Página 1 de 4\nCONTRATO DE COMPRA E VENDA\n\nO vendedor {{vendedor_nome}} declara ser o legítimo proprietário do aparelho descrito neste instrumento e recebe o valor ajustado.')));
   assert.equal(r.kind, 'pdf');
+  assert.ok(!/Página 1/.test(r.text), 'numeração de página não vem');
   assert.match(r.text, /\{\{vendedor_nome\}\} declara ser o legítimo proprietário/);
   await assert.rejects(extractContract(await make((d) => d.rect(0, 0, 50, 50).fill('red'))), /escaneada/);
   await assert.rejects(extractContract(Buffer.from('%PDF-1.7 quebrado')), /Não foi possível ler/);

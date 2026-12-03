@@ -392,7 +392,7 @@ function StepContract({ d, set, onBack, onCreated }: { d: Draft; set: (p: Partia
       <Card title="Envio para assinatura" className="sticky">
         <SelectField label="Modelo" value={templateId} onChange={(e) => set({ templateId: e.target.value, customText: null })}>
           <optgroup label="Da sua loja">{list.data?.map((t) => <option key={t.id} value={t.id}>{t.name}{t.isDefault ? ' (padrão)' : ''}</option>)}</optgroup>
-          {!!shared.data?.length && <optgroup label="Modelos prontos">{shared.data.map((t) => <option key={t.id} value={`p:${t.id}`}>{t.name}</option>)}</optgroup>}
+          {!!shared.data?.length && <optgroup label="Sugeridos">{shared.data.map((t) => <option key={t.id} value={`p:${t.id}`}>{t.name}</option>)}</optgroup>}
         </SelectField>
         {tpl.isError && <p className="hint err">Este modelo não está mais disponível. Escolha outro.</p>}
         {entities.length > 0 && (

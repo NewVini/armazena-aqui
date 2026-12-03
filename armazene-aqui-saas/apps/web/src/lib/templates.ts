@@ -34,6 +34,8 @@ export function fillBlanks(body: string): { text: string; count: number } {
   let count = 0;
   const text = body.replace(BLANK, (all: string, pre: string, label: string, mid: string, _cur: string | undefined, at: number) => {
     const before = `${body.slice(0, at)}${pre}${label}`.toLowerCase();
+    // Linha de assinatura ou rubrica fica em branco.
+    if (/(?:assinatura|rubrica|assinado por)[^\n]{0,24}$/.test(before)) return all;
     const buyer = before.lastIndexOf('comprador') > before.lastIndexOf('vendedor');
     const v = KEYS.find(([re]) => re.test(label))?.[1];
     const key = Array.isArray(v) ? v[buyer ? 1 : 0] : v;
@@ -42,5 +44,31 @@ export function fillBlanks(body: string): { text: string; count: number } {
     // O valor já sai com "R$" na frente.
     return /^r\$$/i.test(label) ? `${pre}{{${key}}}` : `${pre}${label}${mid}{{${key}}}`;
   });
-  return { text, count };
+  // Formulário sem traços ("CPF RG Nacionalidade"): a linha inteira é feita de nomes de campo.
+  const out = text.split('\n').map((line, i, all) => {
+    const found = [...line.matchAll(FORM)];
+    // Uma palavra só pode ser título ("VALOR"): precisa de dois campos ou de dois-pontos.
+    if (!found.length || (found.length < 2 && !/:\s*$/.test(line)) || line.length > 80 || line.replace(FORM, '').trim() !== '') return line;
+    const buyer = all.slice(0, i).join('\n').toLowerCase();
+    const isBuyer = buyer.lastIndexOf('comprador') > buyer.lastIndexOf('vendedor');
+    const cells = found.map((m) => {
+      const v = FORM_KEYS.find(([re]) => re.test(m[0].trim()))?.[1];
+      const key = Array.isArray(v) ? v[isBuyer ? 1 : 0] : v;
+      return { label: m[0].trim().replace(/[:\s]+$/, ''), key };
+    });
+    if (!cells.some((c) => c.key)) return line;
+    count += cells.filter((c) => c.key).length;
+    return cells.map((c) => `${c.label}: ${c.key ? `{{${c.key}}}` : '________'}`).join('   ');
+  });
+  return { text: out.join('\n'), count };
 }
+
+/** Campos de formulário; os sem variável viram lacuna para preencher à mão. */
+const FORM_LABELS: Array<[string, string | [string, string | null] | null]> = [
+  ['nome completo|nome|raz[ãa]o social', ['vendedor_nome', 'loja_razao']], ['cpf', ['vendedor_cpf', 'loja_cnpj']], ['cnpj', ['vendedor_cpf', 'loja_cnpj']], ['rg', ['vendedor_rg', null]], ['e-?mail', ['vendedor_email', null]],
+  ['celular|telefone|whatsapp', ['vendedor_telefone', null]], ['endere[çc]o', ['vendedor_endereco', 'loja_endereco']], ['marca', 'aparelho_marca'], ['modelo', 'aparelho_modelo'], ['cor', 'aparelho_cor'],
+  ['imei(?: ?n[ºo°.]{1,2})?(?: ?1)?', 'aparelho_imei'], ['armazenamento|capacidade', 'aparelho_capacidade'], ['forma de pagamento', 'forma_pagamento'], ['valor', 'valor'],
+  ['estado civil|profiss[ãa]o|nacionalidade|n[úu]mero|complemento|bairro|cep|cidade|uf|mem[óo]ria ram|data de nascimento', null],
+];
+const FORM = new RegExp(`(?<![\\p{L}])(?:${FORM_LABELS.map(([l]) => l).join('|')})(?![\\p{L}])\\s*:?`, 'giu');
+const FORM_KEYS = FORM_LABELS.map(([l, v]) => [new RegExp(`^(?:${l})\\s*:?$`, 'iu'), v] as const);

@@ -95,7 +95,7 @@ async function pdfText(buf: Buffer): Promise<string> {
       }
       lines.push(cur);
     }
-    return joinWrapped(lines);
+    return joinWrapped(lines.filter((l) => !/^\s*(?:p[áa]gina|p[áa]g\.?)\s*\d{1,3}(?:\s*(?:de|\/)\s*\d{1,3})?\s*$/i.test(l)));
   } finally {
     await doc.loadingTask.destroy();
   }

@@ -21,6 +21,7 @@ export default function ContractTemplates() {
   const [add, setAdd] = useState(false);
   const [edit, setEdit] = useState<{ id: string; warnings: string[] } | null>(null);
   const [del, setDel] = useState<Item | null>(null);
+  const [pub, setPub] = useState<Item | null>(null);
   const refresh = () => { qc.invalidateQueries({ queryKey: ['platform-templates'] }); qc.invalidateQueries({ queryKey: ['platform-template'] }); };
   const get = (t: { id: string; fileName: string }) => download(`/api/admin/templates/${t.id}/file`, t.fileName).catch((e) => toast(errText(e), true));
 
@@ -42,11 +43,24 @@ export default function ContractTemplates() {
             { key: 'c', label: 'Contratos', num: true, render: (t) => t.contracts },
             { key: 'k', label: 'Lojas que copiaram', num: true, render: (t) => t.copies },
             { key: 'v', label: 'Versão', render: (t) => <>{t.version}<span className="t2">{fDate(t.updatedAt)}</span></> },
-            { key: 'a', label: 'Ação', render: (t) => <div className="row" style={{ flexWrap: 'nowrap', gap: 6 }} onClick={(e) => e.stopPropagation()}><Button size="sm" icon="edit" onClick={() => setEdit({ id: t.id, warnings: [] })}>Editar</Button><Button size="sm" onClick={() => setDel(t)}>Excluir</Button></div> },
+            { key: 'a', label: 'Ação', render: (t) => <div className="row" style={{ flexWrap: 'nowrap', gap: 6 }} onClick={(e) => e.stopPropagation()}>{!t.active && <Button size="sm" variant="primary" onClick={() => setPub(t)}>Publicar</Button>}<Button size="sm" icon="edit" onClick={() => setEdit({ id: t.id, warnings: [] })}>Editar</Button><Button size="sm" onClick={() => setDel(t)}>Excluir</Button></div> },
           ]} />
         </Card>
       )}
       {add && <UploadModal title="Novo modelo de contrato" cta="Enviar e revisar" withName onClose={() => setAdd(false)} send={(f) => api<Uploaded>('/api/admin/templates', { form: f })} onDone={(r) => { setAdd(false); refresh(); setEdit({ id: r.id, warnings: r.warnings }); }} />}
+      {pub && (
+        <Confirm title="Publicar para as lojas" confirmLabel={pub.missing.length ? 'Publicar mesmo assim' : 'Publicar'} onClose={() => setPub(null)}
+          message={pub.missing.length ? `"${pub.name}" não traz: ${pub.missing.map((m) => m.label).join(', ')}. Esses dados não saem preenchidos no documento. Publicar mesmo assim?` : `"${pub.name}" passa a aparecer como sugerido para todas as lojas.`}
+          onConfirm={async () => {
+            try {
+              const full = await api<Full>(`/api/admin/templates/${pub.id}`);
+              await api(`/api/admin/templates/${pub.id}`, { method: 'PUT', body: { name: full.name, description: full.description, body: full.body, active: true, force: true } });
+              toast('Publicado. Já aparece para as lojas.');
+            } catch (e) { toast(errText(e), true); }
+            setPub(null);
+            refresh();
+          }} />
+      )}
       {del && (
         <Confirm danger title="Excluir modelo" confirmLabel="Excluir" onClose={() => setDel(null)}
           message={`Excluir "${del.name}"? Ele some da lista das lojas.${del.contracts ? ` Os ${del.contracts} contratos já gerados não mudam.` : ''}${del.copies ? ` As ${del.copies} cópias feitas pelas lojas continuam com elas.` : ''}`}
@@ -114,6 +128,7 @@ function Editor({ id, warnings: w0, onClose }: { id: string; warnings: string[];
   const [swap, setSwap] = useState(false);
   const [busy, setBusy] = useState(false);
   const [leave, setLeave] = useState(false);
+  const [ask, setAsk] = useState(false);
   const ta = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
     if (q.data) setF({ name: q.data.name, description: q.data.description, body: q.data.body, active: q.data.active });
@@ -133,10 +148,11 @@ function Editor({ id, warnings: w0, onClose }: { id: string; warnings: string[];
     setF({ ...f, body: el.value });
     el.focus();
   };
-  const save = async (active: boolean) => {
+  const gaps = fillBlanks(f.body).count;
+  const save = async (active: boolean, force = false) => {
     setBusy(true);
     try {
-      await api(`/api/admin/templates/${id}`, { method: 'PUT', body: { ...f, name: f.name.trim(), active } });
+      await api(`/api/admin/templates/${id}`, { method: 'PUT', body: { ...f, name: f.name.trim(), active, force: force || (active && t.active) } });
       setWarnings([]);
       await qc.invalidateQueries({ queryKey: ['platform-template', id] });
       toast(active ? (t.active ? 'Modelo salvo. Já vale para as lojas.' : 'Publicado. As lojas já podem escolher.') : t.active ? 'Retirado da lista das lojas' : 'Rascunho salvo');
@@ -149,17 +165,18 @@ function Editor({ id, warnings: w0, onClose }: { id: string; warnings: string[];
   const fill = () => {
     const r = fillBlanks(f.body);
     setF({ ...f, body: r.text });
-    toast(r.count ? `${r.count} ${r.count === 1 ? 'lacuna preenchida' : 'lacunas preenchidas'}. Confira cada uma.` : 'Nenhuma lacuna reconhecida. Insira as variáveis à mão.', !r.count);
+    toast(r.count ? `${r.count} ${r.count === 1 ? 'campo preenchido' : 'campos preenchidos'}. Confira cada um.` : 'Nenhuma lacuna reconhecida. Insira as variáveis à mão.', !r.count);
   };
   return (
     <>
-      <PageHead title={f.name || 'Modelo'} sub={t.active ? `Publicado · versão ${t.version} · ${t.contracts ?? 0} contratos` : `Rascunho · versão ${t.version}: ainda não aparece para as lojas`} actions={<><Button icon="back" onClick={() => (dirty ? setLeave(true) : onClose())}>Voltar</Button>{t.active ? <Button variant="primary" loading={busy} disabled={!dirty} onClick={() => save(true)}>Salvar alterações</Button> : <><Button loading={busy} disabled={!dirty} onClick={() => save(false)}>Salvar rascunho</Button><Button variant="primary" icon="check" loading={busy} disabled={!!missing.length || !!unknown.length} onClick={() => save(true)}>Publicar</Button></>}</>} />
+      <PageHead title={f.name || 'Modelo'} sub={t.active ? `Publicado · versão ${t.version} · ${t.contracts ?? 0} contratos` : `Rascunho · versão ${t.version}: ainda não aparece para as lojas`} actions={<><Button icon="back" onClick={() => (dirty ? setLeave(true) : onClose())}>Voltar</Button>{t.active ? <Button variant="primary" loading={busy} disabled={!dirty} onClick={() => save(true)}>Salvar alterações</Button> : <><Button loading={busy} disabled={!dirty} onClick={() => save(false)}>Salvar rascunho</Button><Button variant="primary" icon="check" loading={busy} disabled={!!unknown.length} onClick={() => (missing.length ? setAsk(true) : void save(true))}>Publicar</Button></>}</>} />
+      {!t.active && <Alert tone="warn" icon="clock" title="Rascunho: as lojas só veem depois de clicar em Publicar" />}
       {warnings.map((x) => <Alert key={x} tone="warn" icon="alert" title={x} />)}
       <div className="ct-ed">
         <section className="card">
           <div className="card-h" style={{ marginBottom: 8 }}>
             <span className="label" style={{ margin: 0 }}>{view ? 'Como o contrato sai, com dados de exemplo' : 'Selecione a lacuna no texto e clique na variável'}</span>
-            <div className="row" style={{ gap: 6 }}>{!view && blanks > 0 && <Button size="sm" onClick={fill}>Preencher {blanks} {blanks === 1 ? 'lacuna' : 'lacunas'}</Button>}<Button size="sm" icon={view ? 'edit' : 'doc'} onClick={() => setView(!view)}>{view ? 'Editar' : 'Pré-visualizar'}</Button></div>
+            <div className="row" style={{ gap: 6 }}>{!view && gaps > 0 && <Button size="sm" onClick={fill}>Preencher {gaps} {gaps === 1 ? 'campo' : 'campos'}</Button>}<Button size="sm" icon={view ? 'edit' : 'doc'} onClick={() => setView(!view)}>{view ? 'Editar' : 'Pré-visualizar'}</Button></div>
           </div>
           {view ? <div className="paper">{sampleText(f.body)}</div> : (
             <>
@@ -169,7 +186,7 @@ function Editor({ id, warnings: w0, onClose }: { id: string; warnings: string[];
           )}
         </section>
         <aside className="ct-side">
-          <Card title="Para publicar">
+          <Card title="Dados que o documento preenche">
             <ul className="ct-check">
               {[['vendedor_nome', 'Nome do vendedor'], ['vendedor_cpf', 'CPF do vendedor'], ['aparelho_modelo', 'Modelo do aparelho'], ['aparelho_imei', 'IMEI'], ['valor', 'Valor']].map(([k, l]) => <li key={k} className={missing.includes(k!) ? 'no' : 'yes'}><Icon name={missing.includes(k!) ? 'x' : 'check'} />{l}</li>)}
             </ul>
@@ -189,6 +206,7 @@ function Editor({ id, warnings: w0, onClose }: { id: string; warnings: string[];
         </aside>
       </div>
       {swap && <UploadModal title="Substituir arquivo" cta="Substituir e revisar" note="O texto atual é trocado pelo do novo arquivo, e o modelo volta para rascunho até você publicar de novo." onClose={() => setSwap(false)} send={(form) => api<Uploaded>(`/api/admin/templates/${id}/file`, { form })} onDone={(r) => { setSwap(false); setWarnings(r.warnings); setView(false); qc.invalidateQueries({ queryKey: ['platform-template', id] }); toast('Arquivo substituído. Revise e publique.'); }} />}
+      {ask && <Confirm title="Publicar mesmo assim?" message={`O texto não traz: ${missing.map((m) => known[m] ?? m).join(', ')}. Esses dados não saem preenchidos. Para um contrato, inclua; para um checklist ou recibo, pode publicar assim.`} confirmLabel="Publicar mesmo assim" onClose={() => setAsk(false)} onConfirm={async () => { setAsk(false); await save(true, true); }} />}
       {leave && <Confirm title="Sair sem salvar" message="As alterações deste modelo serão perdidas." confirmLabel="Sair" danger onClose={() => setLeave(false)} onConfirm={onClose} />}
     </>
   );

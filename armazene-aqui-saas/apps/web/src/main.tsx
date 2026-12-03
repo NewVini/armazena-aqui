@@ -21,6 +21,16 @@ const queryClient = new QueryClient({
   },
 });
 
+// Aba aberta durante uma atualização do sistema: a tela pedida é da versão antiga e não existe mais.
+// Recarrega sozinho (no máximo uma vez a cada 20 s, para nunca entrar em laço).
+window.addEventListener('vite:preloadError', (e) => {
+  const last = Number(sessionStorage.getItem('cs-reload') ?? 0);
+  if (Date.now() - last < 20_000) return;
+  e.preventDefault();
+  sessionStorage.setItem('cs-reload', String(Date.now()));
+  window.location.reload();
+});
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>

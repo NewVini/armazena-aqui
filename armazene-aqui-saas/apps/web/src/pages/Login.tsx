@@ -1,10 +1,21 @@
 import { useState, type FormEvent } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../lib/auth';
-import { ApiError } from '../lib/api';
+import { ApiError, type SessionUser } from '../lib/api';
 import { Alert, Button, TextField } from '../components/ui';
 import { CookieConsent } from '../components/CookieConsent';
 import { CodeField } from '../components/TwoFactor';
+
+/**
+ * Para onde ir depois de entrar. O endereço guardado pode ser de outra conta usada neste navegador
+ * (ex.: o admin saiu e um lojista entrou): endereço do admin nunca vale para loja, nem o contrário.
+ */
+const destination = (u: SessionUser, from: string) => {
+  if (u.mustChangePassword) return '/senha';
+  const admin = u.role === 'PLATFORM_ADMIN';
+  const shared = /^\/(?:senha|conta)(?:\/|$)/.test(from);
+  return shared || from.startsWith('/plataforma') === admin ? from : '/';
+};
 
 export default function Login() {
   const { user, login, verifyMfa } = useAuth();
@@ -18,7 +29,7 @@ export default function Login() {
   const [code, setCode] = useState('');
   const [useRecovery, setUseRecovery] = useState(false);
 
-  if (user) return <Navigate to={from} replace />;
+  if (user) return <Navigate to={destination(user, from)} replace />;
 
   const submitCode = async (e: FormEvent) => {
     e.preventDefault();
@@ -27,7 +38,7 @@ export default function Login() {
     setError('');
     try {
       const u = await verifyMfa(ticket, code);
-      nav(u.mustChangePassword ? '/senha' : from, { replace: true });
+      nav(destination(u, from), { replace: true });
     } catch (err) {
       const msg = err instanceof ApiError ? err.message : 'Não foi possível verificar. Verifique sua conexão.';
       setError(msg);
@@ -79,7 +90,7 @@ export default function Login() {
         setUseRecovery(false);
         return;
       }
-      nav(r.mustChangePassword ? '/senha' : from, { replace: true });
+      nav(destination(r, from), { replace: true });
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Não foi possível entrar. Verifique sua conexão.');
     } finally {

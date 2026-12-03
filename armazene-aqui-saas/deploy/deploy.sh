@@ -68,7 +68,7 @@ REMOTE
 step "Enviando o código para $DIR"
 tar czf - --exclude=node_modules --exclude=dist --exclude=.env --exclude='.env.*' --exclude=.local \
   --exclude='*.local.md' --exclude='*.log' --exclude=.git . \
-  | ssh_ "mkdir -p '$DIR' && tar xzf - -C '$DIR' --no-same-owner"
+  | ssh_ "mkdir -p '$DIR' && cd '$DIR' && rm -rf apps/*/src apps/*/test apps/api/prisma && tar xzf - --no-same-owner" # apaga o código antigo: arquivo removido aqui some lá
 
 step "Configuração (.env com segredos gerados no próprio servidor)"
 ssh_ DOMAIN="$DOMAIN" ALT_DOMAIN="$ALT_DOMAIN" DIR="$DIR" bash -s <<'REMOTE'
@@ -87,8 +87,16 @@ REMOTE
 
 step "Compilando e subindo (pode levar alguns minutos no primeiro deploy)"
 # Imagens base sempre atualizadas (correções de segurança): bancos/proxy com versão principal fixa e build com --pull.
-ssh_ "cd '$DIR' && C='docker compose -f docker-compose.yml -f deploy/docker-compose.vps.yml' && \$C pull -q postgres redis caddy 2>&1 | tail -3; \$C build --pull -q 2>&1 | tail -5; \$C up -d --remove-orphans 2>&1 | grep -vE '^#|^ *$' | tail -25 \
-  && (docker compose -f docker-compose.yml -f deploy/docker-compose.vps.yml exec -T caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null 2>&1 || true)"
+# Falha de compilação interrompe o deploy (a versão que está no ar continua de pé).
+ssh_ "bash -s" <<REMOTE_BUILD
+set -euo pipefail
+cd '$DIR'
+C='docker compose -f docker-compose.yml -f deploy/docker-compose.vps.yml'
+\$C pull -q postgres redis caddy 2>&1 | tail -3
+if ! \$C build --pull > /tmp/cs-build.log 2>&1; then echo 'FALHA NA COMPILAÇÃO:'; tail -25 /tmp/cs-build.log; exit 1; fi
+\$C up -d --remove-orphans 2>&1 | grep -vE '^#|^ *\$' | tail -25
+\$C exec -T caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null 2>&1 || true
+REMOTE_BUILD
 
 step "Aguardando a API responder pelo Caddy"
 ok=0

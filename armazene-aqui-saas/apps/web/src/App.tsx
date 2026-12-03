@@ -1,5 +1,5 @@
 import { lazy, Suspense, type ReactNode } from 'react';
-import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { Link, Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom';
 import { useAuth } from './lib/auth';
 import { BrandingProvider } from './lib/branding';
 import { PlatformThemeProvider, usePublicSite } from './lib/theme';
@@ -50,6 +50,19 @@ function Protected({ children }: { children: ReactNode }) {
   return <>{children}</>;
 }
 
+/** Telas da plataforma: quem está numa conta de loja vê por que não abre e pode trocar de conta (volta para cá depois). */
+function AdminOnly() {
+  const { user, logout } = useAuth();
+  if (user?.role === 'PLATFORM_ADMIN') return <Outlet />;
+  return (
+    <div className="card" style={{ maxWidth: 520, margin: '24px auto' }}>
+      <h1 style={{ fontSize: 22, margin: '0 0 8px' }}>Tela só do administrador</h1>
+      <p style={{ marginTop: 0 }}>Você entrou como <b>{user?.name}</b> ({user?.email}), que é uma conta de loja. Para abrir esta tela, saia e entre com a conta de administrador da plataforma.</p>
+      <div className="row"><button className="btn primary" onClick={() => void logout()}>Sair e entrar como admin</button><Link className="btn" to="/">Voltar para a loja</Link></div>
+    </div>
+  );
+}
+
 function Home() {
   const { user } = useAuth();
   return user?.tenantId ? <Dashboard /> : <Navigate to="/plataforma/painel" replace />;
@@ -88,13 +101,15 @@ export function App() {
           <Route path="precos" element={<Pricing />} />
           <Route path="config/marca" element={<BrandingPage />} />
           <Route path="config/usuarios" element={<Users />} />
-          <Route path="plataforma/lojas" element={<Tenants />} />
-          <Route path="plataforma/seguranca" element={<Security />} />
-          <Route path="plataforma/painel" element={<PlatformPanel />} />
-          <Route path="plataforma/contratos" element={<ContractTemplates />} />
-          <Route path="plataforma/defesas" element={<Defense />} />
-          <Route path="plataforma/site" element={<SitePage />} />
-          <Route path="plataforma/integracoes" element={<Integrations />} />
+          <Route element={<AdminOnly />}>
+            <Route path="plataforma/lojas" element={<Tenants />} />
+            <Route path="plataforma/seguranca" element={<Security />} />
+            <Route path="plataforma/painel" element={<PlatformPanel />} />
+            <Route path="plataforma/contratos" element={<ContractTemplates />} />
+            <Route path="plataforma/defesas" element={<Defense />} />
+            <Route path="plataforma/site" element={<SitePage />} />
+            <Route path="plataforma/integracoes" element={<Integrations />} />
+          </Route>
           <Route path="config/assinatura" element={<Billing />} />
           <Route path="*" element={<p className="empty">Página não encontrada.</p>} />
         </Route>

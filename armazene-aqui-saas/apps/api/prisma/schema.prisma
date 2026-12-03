@@ -288,6 +288,7 @@ model ContractTemplate {
   name      String
   body      String
   isDefault Boolean    @default(false)
+  sourceId  String?    @db.Uuid // modelo da plataforma de onde foi copiado
   version   Int        @default(1)
   createdAt DateTime   @default(now())
   updatedAt DateTime   @updatedAt
@@ -306,6 +307,7 @@ model Contract {
   purchase           Purchase          @relation(fields: [purchaseId], references: [id], onDelete: Cascade)
   templateId         String?           @db.Uuid
   template           ContractTemplate? @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  platformTemplateId String?           @db.Uuid // modelo da plataforma escolhido na compra
   templateVersion    Int
   textEnc            String
   textSha256         String
@@ -461,4 +463,23 @@ model SubscriptionPayment {
   @@index([paidAt(sort: Desc)])
   @@index([tenantId])
   @@map("subscription_payments")
+}
+
+/// Modelos de contrato da plataforma: o admin envia nome + arquivo, revisa e publica; as lojas escolhem.
+model PlatformTemplate {
+  id          String   @id @default(uuid()) @db.Uuid
+  name        String
+  description String   @default("")
+  body        String
+  active      Boolean  @default(false) // publicado para as lojas
+  version     Int      @default(1)
+  fileKey     String // original cifrado no storage
+  fileName    String
+  fileKind    String // docx | pdf | txt
+  fileSize    Int
+  fileSha256  String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@map("platform_templates")
 }

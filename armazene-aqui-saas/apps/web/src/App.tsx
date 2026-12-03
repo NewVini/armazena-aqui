@@ -26,6 +26,7 @@ const Users = lazy(() => import('./pages/admin/Users'));
 const Tenants = lazy(() => import('./pages/admin/Tenants'));
 const Security = lazy(() => import('./pages/admin/Security'));
 const PlatformPanel = lazy(() => import('./pages/admin/Panel'));
+const ContractTemplates = lazy(() => import('./pages/admin/ContractTemplates'));
 const Defense = lazy(() => import('./pages/admin/Defense'));
 const SitePage = lazy(() => import('./pages/admin/Site'));
 const Integrations = lazy(() => import('./pages/admin/Integrations'));
@@ -90,6 +91,7 @@ export function App() {
           <Route path="plataforma/lojas" element={<Tenants />} />
           <Route path="plataforma/seguranca" element={<Security />} />
           <Route path="plataforma/painel" element={<PlatformPanel />} />
+          <Route path="plataforma/contratos" element={<ContractTemplates />} />
           <Route path="plataforma/defesas" element={<Defense />} />
           <Route path="plataforma/site" element={<SitePage />} />
           <Route path="plataforma/integracoes" element={<Integrations />} />

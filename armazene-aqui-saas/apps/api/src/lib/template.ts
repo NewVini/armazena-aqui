@@ -47,4 +47,11 @@ export function unknownVariables(body: string): string[] {
   return [...found];
 }
 
+/** Sem isto o contrato não diz quem vende, o que vende e por quanto: exigido para publicar um modelo. */
+export const ESSENTIAL_VARIABLES = ['vendedor_nome', 'vendedor_cpf', 'aparelho_modelo', 'aparelho_imei', 'valor'] as const satisfies readonly TemplateVar[];
+export function missingEssentials(body: string) {
+  const found = new Set([...body.matchAll(VAR_RE)].map((m) => m[1]!));
+  return ESSENTIAL_VARIABLES.filter((v) => !found.has(v));
+}
+
 export const MAX_TEMPLATE_LENGTH = 30_000;

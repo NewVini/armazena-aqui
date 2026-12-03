@@ -349,8 +349,10 @@ function StepContract({ d, set, onBack, onCreated }: { d: Draft; set: (p: Partia
   const chosen = entities.find((e) => e.id === d.entityId);
   const buyer = chosen ? { legalName: chosen.legalName, cnpj: chosen.document, address: chosen.address, city: chosen.city } : company;
   const list = useQuery({ queryKey: ['templates'], queryFn: () => api<Array<{ id: string; name: string; isDefault: boolean }>>('/api/templates') });
+  const shared = useQuery({ queryKey: ['templates', 'platform'], queryFn: () => api<Array<{ id: string; name: string; description: string }>>('/api/templates/platform') });
+  // "p:" na frente = modelo pronto da plataforma; sem prefixo = modelo da própria loja.
   const templateId = d.templateId || list.data?.find((t) => t.isDefault)?.id || list.data?.[0]?.id || '';
-  const tpl = useQuery({ queryKey: ['template', templateId], queryFn: () => api<{ body: string }>(`/api/templates/${templateId}`), enabled: !!templateId });
+  const tpl = useQuery({ queryKey: ['template', templateId], queryFn: () => api<{ body: string }>(templateId.startsWith('p:') ? `/api/templates/platform/${templateId.slice(2)}` : `/api/templates/${templateId}`), enabled: !!templateId });
   const text = useMemo(() => d.customText ?? (tpl.data ? preview(tpl.data.body, d, buyer) : ''), [d, tpl.data, buyer]);
 
   const create = useMutation({
@@ -362,7 +364,7 @@ function StepContract({ d, set, onBack, onCreated }: { d: Draft; set: (p: Partia
           price: d.price,
           payments: effectivePayments(d).map((p) => ({ method: p.method, amount: p.amount, ...(p.method === 'OTHER' ? { label: (p.label ?? '').trim() } : {}) })),
           seller: { ...d.seller, address: d.seller.address.replace(/[,\s]+$/, ''), cpf: digits(d.seller.cpf), rg: d.seller.rg || undefined, cep: d.seller.cep || undefined },
-          templateId,
+          ...(templateId.startsWith('p:') ? { platformTemplateId: templateId.slice(2) } : { templateId }),
           customText: d.customText ?? undefined,
           documentIds: d.documents.length ? d.documents.map((x) => x.id) : undefined,
           entityId: chosen ? chosen.id : undefined,
@@ -380,7 +382,7 @@ function StepContract({ d, set, onBack, onCreated }: { d: Draft; set: (p: Partia
   return (
     <div className="grid gm">
       <Card title="Contrato preenchido automaticamente" action={<Button size="sm" icon="edit" onClick={() => { if (!editing && d.customText == null) set({ customText: text }); setEditing(!editing); }}>{editing ? 'Ver documento' : 'Editar este contrato'}</Button>}>
-        {!list.data || (templateId && !tpl.data && d.customText == null) ? <Spinner /> : editing ? (
+        {!list.data || (templateId && !tpl.data && !tpl.isError && d.customText == null) ? <Spinner /> : editing ? (
           <>
             <TextArea rows={26} value={text} onChange={(e) => set({ customText: e.target.value })} aria-label="Texto do contrato" />
             <p className="hint">A edição vale só para este contrato. Para mudar todos, use Modelos de contrato.</p>
@@ -389,8 +391,10 @@ function StepContract({ d, set, onBack, onCreated }: { d: Draft; set: (p: Partia
       </Card>
       <Card title="Envio para assinatura" className="sticky">
         <SelectField label="Modelo" value={templateId} onChange={(e) => set({ templateId: e.target.value, customText: null })}>
-          {list.data?.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+          <optgroup label="Da sua loja">{list.data?.map((t) => <option key={t.id} value={t.id}>{t.name}{t.isDefault ? ' (padrão)' : ''}</option>)}</optgroup>
+          {!!shared.data?.length && <optgroup label="Modelos prontos">{shared.data.map((t) => <option key={t.id} value={`p:${t.id}`}>{t.name}</option>)}</optgroup>}
         </SelectField>
+        {tpl.isError && <p className="hint err">Este modelo não está mais disponível. Escolha outro.</p>}
         {entities.length > 0 && (
           <SelectField label="Comprador no contrato" value={d.entityId} onChange={(e) => set({ entityId: e.target.value, customText: null })} hint="Qual CNPJ ou CPF da loja compra este aparelho.">
             <option value="">{company.legalName} · {company.cnpj}</option>
@@ -405,7 +409,7 @@ function StepContract({ d, set, onBack, onCreated }: { d: Draft; set: (p: Partia
         <p className="hint" style={{ marginTop: 0 }}>Ao gerar, o cliente lê o QR Code, revisa o contrato e assina com validação facial.</p>
         <div className="row">
           <Button icon="back" onClick={onBack}>Voltar</Button>
-          <Button variant="primary" icon="qr" style={{ flex: 1 }} loading={create.isPending} disabled={!templateId} onClick={() => create.mutate()}>Gerar QR Code</Button>
+          <Button variant="primary" icon="qr" style={{ flex: 1 }} loading={create.isPending} disabled={!templateId || (tpl.isError && d.customText == null)} onClick={() => create.mutate()}>Gerar QR Code</Button>
         </div>
       </Card>
     </div>

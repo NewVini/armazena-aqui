@@ -1,19 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { api, ApiError } from '../lib/api';
+import { api, ApiError, download } from '../lib/api';
+import { sampleText } from '../lib/templates';
 import { useAuth } from '../lib/auth';
 import { fDate } from '../lib/format';
-import { Button, Card, Confirm, PageHead, Spinner, TextArea, TextField, useToast } from '../components/ui';
+import { Badge, Button, Card, Confirm, Modal, PageHead, Spinner, TextArea, TextField, useToast } from '../components/ui';
 
 interface TplItem { id: string; name: string; isDefault: boolean; version: number; updatedAt: string }
 interface Tpl { id: string; name: string; body: string; isDefault: boolean; version: number }
 
-const SAMPLE: Record<string, string> = {
-  numero_contrato: 'AQ-2026-00123', data: '28 de novembro de 2026', loja_razao: 'Sua Loja Ltda.', loja_documento: 'CNPJ sob o nº 00.000.000/0001-00', loja_cnpj: '00.000.000/0001-00', loja_endereco: 'Av. Exemplo, 100', loja_cidade: 'Fortaleza/CE',
-  vendedor_nome: 'Maria da Silva', vendedor_cpf: '529.982.247-25', vendedor_rg: '2009123456', vendedor_endereco: 'Rua Exemplo, 50, Fortaleza/CE', vendedor_telefone: '(85) 98765-4321', vendedor_email: 'maria@email.com',
-  aparelho_modelo: 'iPhone 14 Pro', aparelho_capacidade: '256 GB', aparelho_cor: 'Roxo-profundo', aparelho_imei: '352714000123458', aparelho_bateria: '89%', aparelho_condicao: 'Bom',
-  aparelho_acessorios: 'cabo', valor: 'R$ 3.400,00', forma_pagamento: 'Pix', status_imei: 'sem restrição', protocolo_consulta: 'ANT-2026-0001234',
-};
+interface Shared { id: string; name: string; description: string; version: number; fileName: string; copyId: string | null }
 
 export default function Templates() {
   const { can } = useAuth();
@@ -30,6 +26,8 @@ export default function Templates() {
   const [previewing, setPreviewing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [del, setDel] = useState(false);
+  const shared = useQuery({ queryKey: ['templates', 'platform'], queryFn: () => api<Shared[]>('/api/templates/platform') });
+  const [look, setLook] = useState<Shared | null>(null);
   const ta = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
@@ -65,6 +63,16 @@ export default function Templates() {
             </button>
           ))}
         </Card>
+        {!!shared.data?.length && (
+          <Card title="Modelos prontos" className="tpl-shared">
+            <p className="hint" style={{ marginTop: 0 }}>Também aparecem para escolher na hora da compra. Copie para a sua loja se quiser editar.</p>
+            {shared.data.map((t) => (
+              <button key={t.id} className="tpl-it" onClick={() => setLook(t)}>
+                <b>{t.name}</b><small>{t.description || 'Ver o contrato'}</small>{t.copyId && <Badge tone="ok">Copiado</Badge>}
+              </button>
+            ))}
+          </Card>
+        )}
         <section className="card" style={{ gridColumn: 'span 3', minWidth: 'min(100%, 520px)' }}>
           {!tpl.data ? <Spinner /> : (
             <>
@@ -74,7 +82,7 @@ export default function Templates() {
                 <Button size="sm" icon={previewing ? 'edit' : 'doc'} onClick={() => setPreviewing(!previewing)}>{previewing ? 'Editar' : 'Pré-visualizar'}</Button>
               </div>
               {previewing ? (
-                <div className="paper">{body.replace(/\{\{\s*([a-z_]+)\s*\}\}/g, (_m, k: string) => SAMPLE[k] ?? `{{${k}?}}`)}</div>
+                <div className="paper">{sampleText(body)}</div>
               ) : (
                 <>
                   <div className="vars">{vars.data && Object.entries(vars.data).map(([k, l]) => <button key={k} className="var" title={`{{${k}}}`} onClick={() => insertVar(k)} disabled={!canEdit}>{l}</button>)}</div>
@@ -94,10 +102,26 @@ export default function Templates() {
           )}
         </section>
       </div>
+      {look && (
+        <SharedModal t={look} canEdit={canEdit} onClose={() => setLook(null)}
+          onUse={() => run(async () => { const r = await api<{ id: string }>(`/api/templates/platform/${look.id}/use`, { method: 'POST' }); setSel(r.id); setPreviewing(false); setLook(null); }, 'Copiado para a sua loja. Agora você pode editar.')} />
+      )}
       {del && current && (
         <Confirm danger message={`Excluir o modelo "${name}"? Contratos já gerados não são afetados.`} confirmLabel="Excluir" onClose={() => setDel(false)}
           onConfirm={async () => { await api(`/api/templates/${current}`, { method: 'DELETE' }); setSel(null); refresh(); toast('Modelo excluído'); }} />
       )}
     </>
+  );
+}
+
+function SharedModal({ t, canEdit, onClose, onUse }: { t: Shared; canEdit: boolean; onClose: () => void; onUse: () => void }) {
+  const toast = useToast();
+  const q = useQuery({ queryKey: ['template', 'platform', t.id], queryFn: () => api<{ body: string }>(`/api/templates/platform/${t.id}`) });
+  return (
+    <Modal wide title={t.name} onClose={onClose} footer={<><Button icon="download" onClick={() => download(`/api/templates/platform/${t.id}/file`, t.fileName).catch((e) => toast(e instanceof ApiError ? e.message : 'Erro ao baixar', true))}>Baixar original</Button>{canEdit && <Button variant="primary" icon="copy" onClick={onUse}>{t.copyId ? 'Copiar de novo' : 'Copiar para minha loja'}</Button>}</>}>
+      {t.description && <p style={{ marginTop: 0 }}>{t.description}</p>}
+      {q.isError ? <p className="hint">Este modelo não está mais disponível.</p> : q.data ? <div className="paper">{sampleText(q.data.body)}</div> : <Spinner />}
+      <p className="hint">Com dados de exemplo. Na compra, os campos são preenchidos com o vendedor e o aparelho.</p>
+    </Modal>
   );
 }

@@ -47,6 +47,8 @@ const createSchema = z.object({
     city: z.string().trim().min(2).max(80),
   }),
   templateId: z.string().uuid().optional(),
+  /** Modelo publicado pela plataforma (no lugar de um modelo da loja). */
+  platformTemplateId: z.string().uuid().optional(),
   customText: z.string().min(50).max(MAX_TEMPLATE_LENGTH).optional(),
   /** Fotos/PDF do RG ou CNH enviados na etapa "Vendedor" (ainda pendentes). */
   documentIds: z.array(z.string().uuid()).max(4).optional(),
@@ -174,9 +176,11 @@ const routes: FastifyPluginAsyncZod = async (app) => {
 
       if (docIds.length) await tx.sellerDocument.updateMany({ where: { id: { in: docIds }, tenantId: tid }, data: { purchaseId: purchase.id } });
 
-      const template = b.templateId
+      const shared = b.platformTemplateId ? await tx.platformTemplate.findFirst({ where: { id: b.platformTemplateId, active: true }, select: { id: true, body: true, version: true } }) : null;
+      if (b.platformTemplateId && !shared) throw badRequest('Este modelo não está mais disponível. Escolha outro.');
+      const template = shared ?? (b.templateId
         ? await tx.contractTemplate.findFirst({ where: { id: b.templateId, tenantId: tid } })
-        : await tx.contractTemplate.findFirst({ where: { tenantId: tid, isDefault: true } });
+        : await tx.contractTemplate.findFirst({ where: { tenantId: tid, isDefault: true } }));
       if (!template) throw badRequest('Modelo de contrato não encontrado');
 
       const number = contractNumber(counter.contractSeq);
@@ -195,7 +199,8 @@ const routes: FastifyPluginAsyncZod = async (app) => {
           tenantId: tid,
           number,
           purchaseId: purchase.id,
-          templateId: template.id,
+          templateId: shared ? null : template.id,
+          platformTemplateId: shared?.id ?? null,
           templateVersion: template.version,
           textEnc: vault.enc(tid, 'contract.text', text),
           textSha256: sha256Hex(text),

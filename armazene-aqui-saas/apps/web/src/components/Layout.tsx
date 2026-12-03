@@ -30,6 +30,7 @@ const NAV: Array<[string, Item[]]> = [
   ['Plataforma', [
     { to: '/plataforma/painel', label: 'Painel', icon: 'chart', min: 'PLATFORM_ADMIN' },
     { to: '/plataforma/lojas', label: 'Lojas (SaaS)', icon: 'store', min: 'PLATFORM_ADMIN' },
+    { to: '/plataforma/contratos', label: 'Contratos', icon: 'doc', min: 'PLATFORM_ADMIN' },
     { to: '/plataforma/site', label: 'Site e cadastro', icon: 'palette', min: 'PLATFORM_ADMIN' },
     { to: '/plataforma/integracoes', label: 'Integrações', icon: 'refresh', min: 'PLATFORM_ADMIN' },
     { to: '/plataforma/seguranca', label: 'Segurança', icon: 'lock', min: 'PLATFORM_ADMIN' },

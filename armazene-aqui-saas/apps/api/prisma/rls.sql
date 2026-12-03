@@ -42,6 +42,9 @@ REVOKE ALL ON security_configs, security_events, security_blocks, subscription_p
 REVOKE UPDATE, TRUNCATE ON security_events FROM aq_system;
 REVOKE DELETE, TRUNCATE ON security_configs, security_blocks FROM aq_system;
 
+-- Modelos da plataforma: as lojas só leem (a API mostra apenas os publicados).
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON platform_templates FROM aq_app;
+
 -- Tabela de controle do Prisma não é acessível pela aplicação.
 DO $$ BEGIN
   IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = '_prisma_migrations') THEN

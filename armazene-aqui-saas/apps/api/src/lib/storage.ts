@@ -27,5 +27,6 @@ export async function deleteObject(key: string) {
 export const keys = {
   selfie: (tenantId: string, contractId: string) => `tenants/${tenantId}/selfies/${contractId}.bin`,
   logo: (tenantId: string) => `tenants/${tenantId}/branding/logo.png`,
+  platformTemplate: (id: string, rev: string) => `platform/contract-templates/${id}/${rev}.bin`,
   document: (tenantId: string, docId: string) => `tenants/${tenantId}/documents/${docId}.bin`,
 };

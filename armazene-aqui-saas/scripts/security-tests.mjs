@@ -867,6 +867,25 @@ resetMine();
 scalar('DELETE FROM security_configs');
 await sleep(6000);
 
+await test('Login e sessão', 'Recuperação de senha não revela contas nem aceita link falso', 'resposta igual para e-mail existente e inexistente; link de 256 bits guardado só como hash, uso único, 30 min', async () => {
+  const real = await http('POST', '/api/auth/forgot', { body: { email: C.att.email } });
+  const fake = await http('POST', '/api/auth/forgot', { body: { email: `ninguem-${RUN}@example.com` } });
+  ok(real.status === 200 && fake.status === 200 && real.text === fake.text, 'mesma resposta para conta que existe e que não existe');
+  await sleep(1500);
+  const rows = scalar(`SELECT count(*) || '|' || coalesce(min(length("tokenHash")), 0) || '|' || coalesce(bool_and(r."expiresAt" <= r."createdAt" + interval '31 minutes'), true) FROM password_resets r JOIN users u ON u.id = r."userId" WHERE u.email = '${C.att.email.toLowerCase()}' AND r."createdAt" > now() - interval '1 minute'`).split('|');
+  if (rows[0] === '0') note('SMTP desligado neste ambiente: o pedido não foi gerado (o envio fica de fora)');
+  else ok(rows[1] === '64' && rows[2] === 'true', `pedido gravado só como SHA-256, vencendo em até 30 min`);
+  for (const t of ['x'.repeat(43), 'A'.repeat(43), "' or 1=1--aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]) {
+    const r = await http('POST', '/api/auth/reset', { body: { token: t, password: 'SenhaNova2026x' } });
+    ok([400, 410].includes(r.status), `link inventado recusado (${r.status})`);
+  }
+  const burst = [];
+  for (let i = 0; i < 6; i++) burst.push((await http('POST', '/api/auth/forgot', { body: { email: `rajada-${i}-${RUN}@example.com` } })).status);
+  ok(burst.includes(429), `pedidos em rajada do mesmo IP são barrados (${statuses(burst)})`);
+  resetMine();
+});
+resetMine();
+
 /* ======== Dados cifrados em repouso ======== */
 
 await test('Criptografia', 'Dados pessoais não ficam em claro no banco, no cache nem nos logs', 'AES-256-GCM na aplicação antes de gravar; logs com redação', async () => {

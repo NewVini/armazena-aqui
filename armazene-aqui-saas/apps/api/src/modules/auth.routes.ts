@@ -7,7 +7,9 @@ import type { Role } from '@prisma/client';
 import { env, isProd } from '../config/env.js';
 import { withSystem } from '../lib/db.js';
 import { randomToken, sha256Hex } from '../lib/crypto.js';
-import { badRequest, forbidden, tooMany, unauthorized } from '../lib/errors.js';
+import { badRequest, forbidden, gone, tooMany, unauthorized } from '../lib/errors.js';
+import { mailEnabled, sendMail } from '../lib/mail.js';
+import { passwordChangedEmail, resetPasswordEmail } from '../lib/email-templates.js';
 import { redis } from '../lib/redis.js';
 import { mfaRequired as mfaRequiredFor } from '../security/engine.js';
 import { vault } from '../lib/vault.js';
@@ -220,6 +222,79 @@ const routes: FastifyPluginAsyncZod = async (app) => {
       await redis.del(key, `${key}:n`);
       await clearAccountFailures(t.email);
       return finishLogin(req, reply, user, via);
+    },
+  );
+
+  /* ----- Esqueci a senha (link por e-mail) ----- */
+  const RESET_MIN = 30;
+  const GONE = 'Este link expirou ou já foi usado. Peça um novo na tela de login.';
+  const tokenBody = z.string().min(30).max(100).regex(/^[\w-]+$/);
+  /** Pedido válido: não usado, no prazo, conta ativa e loja não suspensa. */
+  const findReset = async (token: string) => {
+    const r = await withSystem((tx) => tx.passwordReset.findUnique({ where: { tokenHash: sha256Hex(token) }, include: { user: { select: { id: true, email: true, name: true, active: true, tenantId: true, tenant: { select: { status: true } } } } } }));
+    return r && !r.usedAt && r.expiresAt > new Date() && r.user.active && r.user.tenant?.status !== 'SUSPENDED' ? r : null;
+  };
+
+  app.post(
+    '/forgot',
+    { config: { rateLimit: { max: 5, timeWindow: '15 minutes' } }, schema: { body: z.object({ email: z.string().trim().email().max(160) }) } },
+    async (req) => {
+      const email = normEmail(req.body.email);
+      const ip = req.ip;
+      const ua = req.headers['user-agent']?.slice(0, 300) ?? null;
+      // A resposta é a mesma, e no mesmo tempo, exista ou não a conta: o trabalho continua depois de responder.
+      void (async () => {
+        if (!mailEnabled()) throw new Error('SMTP não configurado');
+        const key = `pwreset:${sha256Hex(email).slice(0, 32)}`;
+        // Um e-mail por minuto e no máximo 5 por hora para o mesmo endereço (não vira canhão de spam).
+        const [fresh, perHour] = await Promise.all([redis.set(`${key}:cool`, '1', 'EX', 60, 'NX'), redis.multi().incr(`${key}:h`).expire(`${key}:h`, 3600, 'NX').exec().then((r) => Number(r?.[0]?.[1] ?? 99))]);
+        if (!fresh || perHour > 5) return;
+        const user = await withSystem((tx) => tx.user.findUnique({ where: { email }, select: { id: true, name: true, email: true, active: true, tenantId: true, tenant: { select: { status: true } } } }));
+        if (!user || !user.active || user.tenant?.status === 'SUSPENDED') {
+          await withSystem((tx) => audit(tx, { tenantId: null, actorType: 'SYSTEM', action: 'auth.password_reset_requested', entity: 'user', ip, meta: { email: maskEmail(email), sent: false } }));
+          return;
+        }
+        const token = randomToken(32);
+        await withSystem(async (tx) => {
+          // Pedido novo cancela os anteriores: só o link mais recente funciona.
+          await tx.passwordReset.updateMany({ where: { userId: user.id, usedAt: null }, data: { usedAt: new Date() } });
+          await tx.passwordReset.create({ data: { userId: user.id, tokenHash: sha256Hex(token), expiresAt: new Date(Date.now() + RESET_MIN * 60_000), ip } });
+          await audit(tx, { tenantId: user.tenantId, actorType: 'SYSTEM', action: 'auth.password_reset_requested', entity: 'user', entityId: user.id, ip, meta: { email: maskEmail(email), sent: true } });
+        });
+        // O código vai depois do "#": o navegador não o envia ao servidor nem o grava em log de acesso.
+        await sendMail(user.email, resetPasswordEmail({ name: user.name, link: `${env.PUBLIC_APP_URL}/redefinir-senha#t=${token}`, minutes: RESET_MIN, when: new Date(), ip, ua }));
+      })().catch((err: Error) => req.log.warn({ err: err.message, email: maskEmail(email) }, 'e-mail de recuperação não enviado'));
+      return { ok: true, message: 'Se houver uma conta com esse e-mail, enviamos um link para criar uma nova senha. Confira também a caixa de spam.' };
+    },
+  );
+
+  app.post('/reset/check', { config: { rateLimit: { max: 30, timeWindow: '15 minutes' } }, schema: { body: z.object({ token: tokenBody }) } }, async (req) => {
+    const r = await findReset(req.body.token);
+    if (!r) throw gone(GONE);
+    return { email: maskEmail(r.user.email), name: r.user.name.split(/\s+/)[0], expiresAt: r.expiresAt };
+  });
+
+  app.post(
+    '/reset',
+    { config: { rateLimit: { max: 10, timeWindow: '15 minutes' } }, schema: { body: z.object({ token: tokenBody, password: passwordSchema }) } },
+    async (req) => {
+      const r = await findReset(req.body.token);
+      if (!r) throw gone(GONE);
+      const passwordHash = await argon2.hash(req.body.password, ARGON);
+      const done = await withSystem(async (tx) => {
+        // Uso único mesmo com dois cliques ao mesmo tempo: só um UPDATE encontra o pedido ainda aberto.
+        const claim = await tx.passwordReset.updateMany({ where: { id: r.id, usedAt: null }, data: { usedAt: new Date() } });
+        if (claim.count !== 1) return false;
+        await tx.user.update({ where: { id: r.userId }, data: { passwordHash, mustChangePassword: false } });
+        await tx.refreshToken.updateMany({ where: { userId: r.userId, revokedAt: null }, data: { revokedAt: new Date() } });
+        await audit(tx, { tenantId: r.user.tenantId, actorType: 'USER', actorId: r.userId, action: 'auth.password_reset', entity: 'user', entityId: r.userId, ip: req.ip, meta: { via: 'email' } });
+        return true;
+      });
+      if (!done) throw gone(GONE);
+      await cutSessions(r.userId).catch(() => undefined);
+      await clearAccountFailures(r.user.email);
+      void sendMail(r.user.email, passwordChangedEmail({ name: r.user.name, when: new Date(), ip: req.ip, ua: req.headers['user-agent'] ?? null, loginUrl: `${env.PUBLIC_APP_URL}/login`, forgotUrl: `${env.PUBLIC_APP_URL}/esqueci-senha` })).catch((err: Error) => req.log.warn({ err: err.message }, 'aviso de senha alterada não enviado'));
+      return { ok: true };
     },
   );
 

@@ -66,7 +66,7 @@ const TRAP = /\/\.(?:env|git|svn|hg|aws|ssh|docker|htaccess|htpasswd|ds_store|vs
 const SCANNER = /sqlmap|nikto|nuclei|ffuf|gobuster|dirbuster|dirb\/|feroxbuster|wfuzz|hydra|masscan|zgrab|nmap|acunetix|nessus|openvas|netsparker|wpscan|whatweb|havij|metasploit|commix|xsstrike|arachni|w3af|jaeles|burp(?:suite|collaborator)|interactsh|dalfox|medusa/;
 export const METHODS = new Set(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']);
 /** Campos que não passam pelas regras: senha pode ter qualquer símbolo e imagem/assinatura é base64. */
-const SKIP = /^(?:password|current|next|signature\w*|image\w*|selfie\w*|photo\w*|logo\w*|ticket)$/i;
+const SKIP = /^(?:password|current|next|signature\w*|image\w*|selfie\w*|photo\w*|logo\w*|ticket|token)$/i;
 
 export function scanValue(raw: string, inUrl = false): Hit | null {
   if (!raw) return null;

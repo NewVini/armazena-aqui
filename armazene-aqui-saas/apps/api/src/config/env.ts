@@ -32,6 +32,14 @@ const schema = z.object({
 
   CORS_ORIGINS: z.string().default('http://localhost:5173'),
   PUBLIC_APP_URL: z.string().url().default('http://localhost:5173'),
+
+  /** E-mail (recuperação de senha e avisos). Vazio = envio desligado. */
+  SMTP_HOST: z.string().default(''),
+  SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(465),
+  SMTP_SECURE: bool.prefault('true'),
+  SMTP_USER: z.string().default(''),
+  SMTP_PASS: z.string().default(''),
+  MAIL_FROM: z.string().default('Contrato Salvo <contato@contratosalvo.com>'),
   SIGN_LINK_TTL_HOURS: z.coerce.number().int().min(1).max(168).default(24),
   MAX_SIGN_ATTEMPTS: z.coerce.number().int().default(5),
 

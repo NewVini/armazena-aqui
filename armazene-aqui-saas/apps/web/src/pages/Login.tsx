@@ -106,6 +106,7 @@ export default function Login() {
         <p className="muted" style={{ marginTop: 0 }}>Acesse o painel da sua loja.</p>
         <TextField label="E-mail" type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} />
         <TextField label="Senha" type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
+        <p style={{ margin: '6px 0 0', textAlign: 'right', fontSize: 14 }}><Link to="/esqueci-senha" state={{ email }}>Esqueci minha senha</Link></p>
         {error && <Alert tone="bad" icon="alert" title={error} />}
         <Button type="submit" variant="primary" wide loading={busy} style={{ marginTop: 16 }}>Entrar</Button>
         <p className="hint" style={{ textAlign: 'center' }}>Conexão protegida. Após várias tentativas erradas o acesso é bloqueado por alguns minutos.</p>

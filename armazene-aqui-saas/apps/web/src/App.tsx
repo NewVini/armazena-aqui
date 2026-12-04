@@ -33,6 +33,8 @@ const Integrations = lazy(() => import('./pages/admin/Integrations'));
 const Billing = lazy(() => import('./pages/admin/Billing'));
 const Landing = lazy(() => import('./pages/public/Landing'));
 const Legal = lazy(() => import('./pages/public/Legal'));
+const ForgotPassword = lazy(() => import('./pages/public/ForgotPassword'));
+const ResetPassword = lazy(() => import('./pages/public/ResetPassword'));
 const Sign = lazy(() => import('./pages/public/Sign'));
 
 function Protected({ children }: { children: ReactNode }) {
@@ -67,6 +69,8 @@ export function App() {
       <Routes>
         <Route path="/login" element={<Login />} />
         <Route path="/assinar/:token" element={<Sign />} />
+        <Route path="/esqueci-senha" element={<ForgotPassword />} />
+        <Route path="/redefinir-senha" element={<ResetPassword />} />
         <Route path="/cadastro" element={<Landing focusSignup />} />
         <Route path="/site" element={<Landing />} />
         <Route path="/termos" element={<Legal kind="termos" />} />

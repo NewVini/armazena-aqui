@@ -116,7 +116,9 @@ test('mudança crítica e observação obrigatória', () => {
   b.families.sqli = 'off';
   b.login.accountMaxFails = 50;
   b.protectedIps = [{ target: '1.2.3.4', note: 'equipe', until: null }];
-  assert.deepEqual(criticalChanges(diff(DEFAULTS, b)).sort(), ['families.sqli', 'identity.mfaOwner', 'login.accountMaxFails', 'modules.waf', 'protectedIps']);
+  const a = structuredClone(DEFAULTS);
+  a.identity.mfaOwner = true; // desligar o 2FA de um perfil que o exigia é crítico
+  assert.deepEqual(criticalChanges(diff(a, b)).sort(), ['families.sqli', 'identity.mfaOwner', 'login.accountMaxFails', 'modules.waf', 'protectedIps']);
   const c = structuredClone(DEFAULTS);
   c.families.sqli = 'block';
   assert.deepEqual(skippedObservation(diff(DEFAULTS, c)), []);

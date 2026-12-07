@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Navigate } from 'react-router-dom';
 import { api, ApiError, type AuthResult } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { fDateTime } from '../lib/format';
@@ -9,10 +10,13 @@ import { CodeField, RecoveryCodes, TwoFactorSetup } from '../components/TwoFacto
 interface Status { enabled: boolean; enabledAt: string | null; recoveryLeft: number; required: boolean }
 
 export default function AccountSecurity() {
+  const { user } = useAuth();
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ['2fa'], queryFn: () => api<Status>('/api/auth/2fa') });
   const [modal, setModal] = useState<'disable' | 'codes' | null>(null);
   const refresh = () => qc.invalidateQueries({ queryKey: ['2fa'] });
+  // Lojas não usam 2FA (desligado pela plataforma): a tela não se aplica.
+  if (user && user.role !== 'PLATFORM_ADMIN' && !user.mfa && !user.mfaRequired) return <Navigate to="/" replace />;
 
   return (
     <>

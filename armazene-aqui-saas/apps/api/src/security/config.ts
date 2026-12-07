@@ -80,7 +80,8 @@ export const DEFAULTS: SecConfig = {
   autoBlock: { mode: 'observe', trap: { count: 1, windowMin: 10 }, scanner: { count: 1, windowMin: 10 }, injection: { count: 3, windowMin: 10 }, limits: { count: 5, windowMin: 10 }, ladderHours: [1, 24, 168, 720] },
   overload: { mode: 'observe', anonymousMs: 150, everyoneMs: 500 },
   login: { accountMaxFails: 10, accountLockMin: 15, ipMaxFails: 30, ipBlockMin: 60 },
-  identity: { mfaOwner: true, mfaManager: true, mfaAttendant: true },
+  // Lojas entram só com senha (decisão do dono da plataforma em 07/12/2026). Admin: sempre obrigatório.
+  identity: { mfaOwner: false, mfaManager: false, mfaAttendant: false },
   traps: [],
   protectedIps: [],
   exceptions: [],

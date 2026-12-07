@@ -148,7 +148,7 @@ export default function Panel() {
         <Box spot><span className="nx-l">Em teste</span><b className="nx-m"><Count value={k.trials} /></b><small>{k.trialsEnding ? `${num(k.trialsEnding)} ${k.trialsEnding === 1 ? 'vence' : 'vencem'} em 7 dias` : 'nenhum vence em 7 dias'}</small></Box>
         <Box spot><span className="nx-l">Contratos assinados</span><b className="nx-m"><Count value={k.contracts} /></b><Delta value={k.contractsD} /></Box>
         <Box spot><span className="nx-l">Aguardando assinatura</span><b className="nx-m"><Count value={k.pending} /></b><small>contratos enviados</small></Box>
-        <Box spot><span className="nx-l">Usuários com 2 etapas</span><b className="nx-m">{num(k.users2fa)} / {num(k.users)}</b><Seg value={k.users ? k.users2fa / k.users : 0} label="Usuários com verificação em duas etapas" /></Box>
+        <Box spot><span className="nx-l">Usuários das lojas</span><b className="nx-m"><Count value={k.users} /></b><small>ativos em {num(k.totalStores)} lojas</small></Box>
       </div>
 
       <div className="nx-wide">

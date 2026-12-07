@@ -76,14 +76,18 @@ const routes: FastifyPluginAsyncZod = async (app) => {
     const site = await getSite();
     return withSystem(async (tx) => {
       const m0 = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
-      const [tenants, users, purchases] = await Promise.all([
+      const [tenants, users, purchases, people] = await Promise.all([
         tx.tenant.findMany({ orderBy: { createdAt: 'desc' } }),
         tx.user.groupBy({ by: ['tenantId'], where: { active: true }, _count: { _all: true } }),
         tx.purchase.groupBy({ by: ['tenantId'], where: { createdAt: { gte: m0 }, status: { not: 'CANCELED' } }, _count: { _all: true } }),
+        // E-mails da equipe de cada loja (proprietário primeiro): o admin fala com o cliente por aqui.
+        tx.user.findMany({ where: { tenantId: { not: null } }, orderBy: [{ role: 'asc' }, { createdAt: 'asc' }], select: { id: true, tenantId: true, name: true, email: true, role: true, active: true, lastLoginAt: true } }),
       ]);
       const um = new Map(users.map((u) => [u.tenantId, u._count._all]));
       const pm = new Map(purchases.map((p) => [p.tenantId, p._count._all]));
-      const items = tenants.map((t) => ({ ...t, contactPhone: decContact(t.contactPhone), users: um.get(t.id) ?? 0, purchasesThisMonth: pm.get(t.id) ?? 0, monthlyPrice: planPrice(site, t.plan) }));
+      const team = new Map<string, Array<Omit<(typeof people)[number], 'tenantId'>>>();
+      for (const { tenantId, ...p } of people) team.set(tenantId!, [...(team.get(tenantId!) ?? []), p]);
+      const items = tenants.map((t) => ({ ...t, contactPhone: decContact(t.contactPhone), people: team.get(t.id) ?? [], users: um.get(t.id) ?? 0, purchasesThisMonth: pm.get(t.id) ?? 0, monthlyPrice: planPrice(site, t.plan) }));
       return {
         items,
         metrics: {

@@ -39,7 +39,6 @@ export default function Users() {
               { key: 'p', label: 'Compras feitas', num: true, render: (u) => u.purchases },
               { key: 'l', label: 'Último acesso', render: (u) => (u.lastLoginAt ? fDateTime(u.lastLoginAt) : 'Nunca') },
               { key: 's', label: 'Status', render: (u) => <Badge tone={u.active ? 'ok' : 'neutral'}>{u.active ? 'Ativo' : 'Inativo'}</Badge> },
-              { key: 'm', label: '2 etapas', render: (u) => <Badge tone={u.mfa ? 'ok' : 'neutral'}>{u.mfa ? 'Ativa' : 'Não'}</Badge> },
               { key: 'a', label: 'Ação', render: (u) => (u.id === user?.id ? <span className="hint">Você</span> : <div className="row" style={{ gap: 6, flexWrap: 'nowrap' }}><Button size="sm" onClick={() => toggle(u)}>{u.active ? 'Desativar' : 'Reativar'}</Button>{u.mfa && <Button size="sm" onClick={() => setReset(u)}>Redefinir 2 etapas</Button>}</div>) },
             ]}
           />

@@ -225,7 +225,9 @@ redisDel(['aq-rl:*', 'sec:fail:*', 'mfa:*']);
 scalar('DELETE FROM security_blocks'); // ambiente descartável: a reincidência começa do zero
 scalar('DELETE FROM security_configs'); // começa do padrão de fábrica (tudo em observação)
 await sleep(6000);
-for (const c of Object.values(C)) await enroll(c);
+await enroll(C.admin);
+// Lojas entram só com senha: nenhuma conta de loja fica com 2FA.
+scalar(`UPDATE users SET "totpSecret" = NULL, "totpEnabledAt" = NULL, "recoveryCodes" = '{}' WHERE role <> 'PLATFORM_ADMIN'`);
 
 const started = new Date();
 const admin = await login(C.admin);
@@ -349,7 +351,10 @@ await test('Login e sessão', 'Erros de uma conta não travam colegas na mesma r
 });
 /* ======== Verificação em duas etapas (2FA) ======== */
 
-const attEmail = C.att.email.toLowerCase();
+// As regras do 2FA são testadas num admin descartável (só o admin da plataforma usa 2FA).
+C.bot = { email: `mfa-bot-${RUN}@example.com`, password: C.admin.password };
+scalar(`INSERT INTO users (id, name, email, "passwordHash", role, "termsVersion", "updatedAt") SELECT gen_random_uuid(), 'Robô 2FA', '${C.bot.email}', "passwordHash", 'PLATFORM_ADMIN', "termsVersion", now() FROM users WHERE email = '${C.admin.email.toLowerCase()}'`);
+const attEmail = C.bot.email.toLowerCase();
 const attSql = `email = '${attEmail.replace(/'/g, "''")}'`;
 const clear2fa = () => scalar(`UPDATE users SET "totpSecret" = NULL, "totpEnabledAt" = NULL, "recoveryCodes" = '{}' WHERE ${attSql}`);
 const clearAcct = () => {
@@ -359,14 +364,14 @@ const clearAcct = () => {
 const mfa = { secret: null, codes: [] };
 clear2fa();
 clearAcct();
-const password2 = async () => (await http('POST', '/api/auth/login', { body: { email: C.att.email, password: C.att.password } })).json?.ticket;
+const password2 = async () => (await http('POST', '/api/auth/login', { body: { email: C.bot.email, password: C.bot.password } })).json?.ticket;
 const second = (ticket, code) => http('POST', '/api/auth/login/2fa', { body: { ticket, code } });
 
 await test('Duas etapas', 'Senha certa sem o código do celular não abre sessão', '2FA por app autenticador (TOTP, RFC 6238): a senha sozinha não basta', async () => {
-  C.att.totp = undefined;
-  const s = await login(C.att);
-  const gate = await http('GET', '/api/purchases', { token: s.token });
-  ok(gate.status === 403 && gate.json?.code === 'MFA_REQUIRED', `lojista sem 2FA não usa nada do painel até escanear o QR code (${gate.status} ${gate.json?.code ?? ''})`);
+  C.bot.totp = undefined;
+  const s = await login(C.bot);
+  const gate = await http('GET', '/api/admin/defense', { token: s.token });
+  ok(gate.status === 403 && gate.json?.code === 'MFA_REQUIRED', `admin sem 2FA não usa nada do painel até escanear o QR code (${gate.status} ${gate.json?.code ?? ''})`);
   const setup = await http('POST', '/api/auth/2fa/setup', { token: s.token });
   ok(setup.status === 200 && /^[A-Z2-7]{32}$/.test(setup.json?.secret ?? '') && setup.json?.uri?.startsWith('otpauth://totp/'), `ativação gera chave de 160 bits e QR code (${setup.status})`);
   mfa.secret = setup.json?.secret;
@@ -377,7 +382,7 @@ await test('Duas etapas', 'Senha certa sem o código do celular não abre sessã
   ok(en.status === 200 && mfa.codes.length === 10, `ativado com o código do app; 10 códigos de recuperação entregues uma vez (${en.status})`);
   const old = await refresh(s.cookie);
   ok(old.status === 401, `sessão aberta só com senha antes da ativação é encerrada (${old.status})`);
-  const p = await http('POST', '/api/auth/login', { body: { email: C.att.email, password: C.att.password } });
+  const p = await http('POST', '/api/auth/login', { body: { email: C.bot.email, password: C.bot.password } });
   ok(p.status === 200 && p.json?.mfaRequired === true && !!p.json?.ticket, 'login com a senha certa devolve só um pedido de código');
   ok(!p.json?.accessToken && !p.setCookie.some((c) => c.startsWith('aq_rt=')), 'nenhum token nem cookie de sessão antes do código', 'senha sozinha abriu sessão');
 });
@@ -454,14 +459,23 @@ await test('Duas etapas', 'Painel da plataforma exige 2FA', 'admin sem 2FA não 
   ok(off.status === 403, `admin não consegue desligar o próprio 2FA (${off.status})`);
 });
 
-await test('Duas etapas', 'Lojista não consegue desligar o 2FA obrigatório', 'obrigatório por perfil, definido no painel e checado na API', async () => {
+await test('Duas etapas', 'Admin não consegue desligar o 2FA obrigatório', 'obrigatório por perfil, definido no painel e checado na API', async () => {
   if (!mfa.codes.length) return SKIP;
   const s = await second(await password2(), await freshCode(mfa.secret));
-  const off = await http('POST', '/api/auth/2fa/disable', { token: s.json?.accessToken, body: { password: C.att.password, code: mfa.codes[2] } });
+  const off = await http('POST', '/api/auth/2fa/disable', { token: s.json?.accessToken, body: { password: C.bot.password, code: mfa.codes[2] } });
   ok(off.status === 403, `desligar é recusado mesmo com senha e código certos (${off.status})`);
 });
+await test('Duas etapas', 'Lojista entra só com a senha', '2FA desligado para as lojas pela plataforma (Defesas); a API não deixa ativar', async () => {
+  const r = await login(C.att);
+  ok(r.status === 200 && !!r.token && !r.json?.ticket, `login do lojista abre a sessão direto, sem pedir código (${r.status})`);
+  ok(r.user?.mfaRequired === false, 'a tela de QR code não é exigida');
+  const use = await http('GET', '/api/purchases', { token: r.token });
+  ok(use.status === 200, `lojista usa o painel normalmente (${use.status})`);
+  const setup = await http('POST', '/api/auth/2fa/setup', { token: r.token });
+  ok(setup.status === 403, `ativar 2FA numa conta de loja é recusado (${setup.status})`);
+});
 clearAcct();
-await enroll(C.att);
+scalar(`DELETE FROM users WHERE ${attSql}`);
 resetMine();
 
 await test('Login e sessão', 'Ataque distribuído (muitos IPs) trava a conta', `conta trava após 10 erros seguidos, de qualquer IP, por 15 min`, async () => {
@@ -758,7 +772,7 @@ await test('Defesas', 'Configuração recusa valores perigosos', 'limites mínim
 });
 
 await test('Defesas', 'Afrouxar a defesa exige código novo do app', 'step-up com 2FA em toda mudança crítica, gravado na auditoria', async () => {
-  for (const [n, mut] of [['desligar o firewall', (c) => { c.modules.waf = false; }], ['tirar o 2FA dos donos', (c) => { c.identity.mfaOwner = false; }], ['IP protegido', (c) => { c.protectedIps = [{ target: '198.51.100.9', note: 'teste', until: null }]; }], ['desligar regra', (c) => { c.families.xss = 'off'; }]]) {
+  for (const [n, mut] of [['desligar o firewall', (c) => { c.modules.waf = false; }], ['afrouxar a trava de login', (c) => { c.login.accountMaxFails = 50; }], ['IP protegido', (c) => { c.protectedIps = [{ target: '198.51.100.9', note: 'teste', until: null }]; }], ['desligar regra', (c) => { c.families.xss = 'off'; }]]) {
     const r = await saveCfg(mut);
     ok(r.status === 403 && r.json?.code === 'STEP_UP', `${n} sem código: ${r.status} ${r.json?.code ?? ''}`);
   }

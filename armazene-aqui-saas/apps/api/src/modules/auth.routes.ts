@@ -305,7 +305,9 @@ const routes: FastifyPluginAsyncZod = async (app) => {
   });
 
   app.post('/2fa/setup', { preHandler: app.authenticate, config: { rateLimit: { max: 10, timeWindow: '15 minutes' } } }, async (req) => {
-    const u = await withSystem((tx) => tx.user.findUniqueOrThrow({ where: { id: req.user.sub }, select: { id: true, email: true, tenantId: true, totpEnabledAt: true } }));
+    const u = await withSystem((tx) => tx.user.findUniqueOrThrow({ where: { id: req.user.sub }, select: { id: true, email: true, role: true, tenantId: true, totpEnabledAt: true } }));
+    // Nas lojas o 2FA está desligado pela plataforma (Defesas → Verificação em duas etapas).
+    if (u.role !== 'PLATFORM_ADMIN' && !mfaRequiredFor(u.role)) throw forbidden('A verificação em duas etapas não está disponível para o seu perfil.');
     if (u.totpEnabledAt) throw badRequest('A verificação em duas etapas já está ativa.');
     const secret = newTotpSecret();
     // Segredo pendente fica cifrado no Redis por 10 min, até a pessoa provar que o app gera os códigos.

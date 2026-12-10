@@ -900,6 +900,35 @@ await test('Login e sessão', 'Recuperação de senha não revela contas nem ace
 });
 resetMine();
 
+await test('Permissões', 'Contrato assinado não se edita nem se exclui', 'prova da compra imutável; excluir só gestor; editar troca o link de assinatura', async () => {
+  const ow = await login(C.owner);
+  const at = await login(C.att);
+  const tid = scalar(`SELECT tenant_id FROM users WHERE email = '${C.owner.email.toLowerCase()}'`);
+  const signed = scalar(`SELECT id FROM contracts WHERE tenant_id = '${tid}' AND status = 'SIGNED' LIMIT 1`);
+  if (signed) {
+    const before = scalar(`SELECT "textSha256" FROM contracts WHERE id = '${signed}'`);
+    const e = await http('PUT', `/api/contracts/${signed}/text`, { token: ow.token, body: { text: 'Texto trocado depois da assinatura. '.repeat(3) } });
+    const d = await http('DELETE', `/api/contracts/${signed}`, { token: ow.token });
+    ok(e.status === 409 && d.status === 409, `editar e excluir assinado: recusados (${e.status}, ${d.status})`);
+    ok(scalar(`SELECT "textSha256" FROM contracts WHERE id = '${signed}'`) === before, 'texto e hash do assinado continuam iguais');
+  } else note('sem contrato assinado neste ambiente');
+  const pending = scalar(`SELECT id FROM contracts WHERE tenant_id = '${tid}' AND status = 'PENDING' ORDER BY "createdAt" LIMIT 1`);
+  if (!pending) return note('sem contrato aguardando neste ambiente');
+  const tok0 = scalar(`SELECT "signTokenHash" FROM contracts WHERE id = '${pending}'`);
+  const ed = await http('PUT', `/api/contracts/${pending}/text`, { token: at.token, body: { text: `Contrato revisado ${RUN}. O vendedor declara ser o dono do aparelho e recebe o valor combinado.` } });
+  ok(ed.status === 200 && /\/assinar\//.test(ed.json?.signUrl ?? ''), `atendente edita contrato aguardando e recebe link novo (${ed.status})`);
+  ok(scalar(`SELECT "signTokenHash" FROM contracts WHERE id = '${pending}'`) !== tok0, 'o link antigo deixou de valer (token trocado)');
+  ok(scalar(`SELECT count(*) FROM audit_logs WHERE action = 'contract.edited' AND "entityId" = '${pending}'`) !== '0', 'edição registrada na auditoria');
+  const other = await http('DELETE', `/api/contracts/${pending}`, { token: at.token });
+  ok(other.status === 403, `atendente não exclui contrato (${other.status})`);
+  const purchase = scalar(`SELECT "purchaseId" FROM contracts WHERE id = '${pending}'`);
+  const del = await http('DELETE', `/api/contracts/${pending}`, { token: ow.token });
+  ok(del.status === 200 && scalar(`SELECT count(*) FROM purchases WHERE id = '${purchase}'`) === '0', `gestor exclui o aguardando e a compra junto (${del.status})`);
+  ok(scalar(`SELECT count(*) FROM audit_logs WHERE action = 'contract.deleted' AND "entityId" = '${pending}'`) !== '0', 'exclusão registrada na auditoria (a trilha não se apaga)');
+  const foreign = scalar(`SELECT id FROM contracts WHERE tenant_id <> '${tid}' LIMIT 1`);
+  if (foreign) ok((await http('DELETE', `/api/contracts/${foreign}`, { token: ow.token })).status === 404, 'contrato de outra loja: não encontrado');
+});
+
 /* ======== Dados cifrados em repouso ======== */
 
 await test('Criptografia', 'Dados pessoais não ficam em claro no banco, no cache nem nos logs', 'AES-256-GCM na aplicação antes de gravar; logs com redação', async () => {

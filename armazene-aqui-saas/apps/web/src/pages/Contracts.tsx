@@ -3,9 +3,10 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import { QRCodeSVG } from 'qrcode.react';
 import { api, apiBlob, ApiError, download } from '../lib/api';
 import { brl, CONTRACT_STATUS, fDateTime, IMEI_STATUS, storage } from '../lib/format';
-import { Badge, Button, Confirm, DataTable, Modal, PageHead, Pagination, Spinner, copyText, useToast, type Column } from '../components/ui';
+import { Alert, Badge, Button, Confirm, DataTable, Modal, PageHead, Pagination, Spinner, TextArea, copyText, useToast, type Column } from '../components/ui';
 import { Icon } from '../components/Icon';
 import { useDebounced } from '../lib/hooks';
+import { useAuth } from '../lib/auth';
 
 interface ContractRow {
   id: string; number: string; status: string; createdAt: string; signedAt: string | null; expired: boolean;
@@ -26,6 +27,7 @@ const ACTION_LABEL: Record<string, string> = {
   'contract.signed': 'Assinatura concluída com validação facial',
   'contract.canceled': 'Contrato cancelado',
   'contract.link_regenerated': 'Novo link de assinatura gerado',
+  'contract.edited': 'Texto do contrato editado (novo link gerado)',
 };
 
 const TABS = [['', 'Todos'], ['PENDING', 'Aguardando'], ['SIGNED', 'Assinados'], ['CANCELED', 'Cancelados']] as const;
@@ -35,6 +37,12 @@ export default function Contracts() {
   const [q, setQ] = useState('');
   const [page, setPage] = useState(1);
   const [open, setOpen] = useState<string | null>(null);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [removing, setRemoving] = useState<ContractRow | null>(null);
+  const { can } = useAuth();
+  const manager = can('MANAGER');
+  const toast = useToast();
+  const qc = useQueryClient();
   const dq = useDebounced(q, 300);
   const list = useQuery({
     queryKey: ['contracts', { status, q: dq, page }],
@@ -51,7 +59,18 @@ export default function Contracts() {
     { key: 'v', label: 'Valor', num: true, render: (c) => brl(c.purchase.price) },
     { key: 'd', label: 'Criado em', render: (c) => fDateTime(c.createdAt) },
     { key: 'st', label: 'Status', render: (c) => c.expired ? <Badge tone="warn">Link expirado</Badge> : <Badge tone={CONTRACT_STATUS[c.status]?.tone}>{CONTRACT_STATUS[c.status]?.label}</Badge> },
+    {
+      key: 'x',
+      label: 'Ações',
+      render: (c) => (
+        <div className="row ct-act" style={{ flexWrap: 'nowrap', gap: 6 }} onClick={(e) => e.stopPropagation()}>
+          {c.status === 'PENDING' ? <Button size="sm" icon="edit" onClick={() => setEditing(c.id)}>Editar</Button> : <Button size="sm" icon="edit" disabled title={c.status === 'SIGNED' ? 'Contrato assinado não pode ser editado' : 'Contrato cancelado não pode ser editado'}>Editar</Button>}
+          {manager && (c.status === 'SIGNED' ? <Button size="sm" disabled title="Contrato assinado não pode ser excluído: é a prova da compra">Excluir</Button> : <Button size="sm" variant="danger" onClick={() => setRemoving(c)}>Excluir</Button>)}
+        </div>
+      ),
+    },
   ];
+  const refresh = () => { qc.invalidateQueries({ queryKey: ['contracts'] }); qc.invalidateQueries({ queryKey: ['dashboard'] }); };
 
   return (
     <>
@@ -68,12 +87,18 @@ export default function Contracts() {
         {list.isLoading ? <Spinner /> : <DataTable rows={list.data?.items ?? []} columns={cols} onRowClick={(r) => setOpen(r.id)} empty="Nenhum contrato encontrado." />}
         {list.data && <Pagination page={page} pageSize={20} total={list.data.total} onPage={setPage} />}
       </section>
-      {open && <ContractModal id={open} onClose={() => setOpen(null)} />}
+      {open && <ContractModal id={open} onClose={() => setOpen(null)} onEdit={() => { setEditing(open); setOpen(null); }} onDeleted={() => setOpen(null)} />}
+      {editing && <EditContract id={editing} onClose={() => { setEditing(null); refresh(); }} />}
+      {removing && (
+        <DeleteContract number={removing.number} status={removing.status} id={removing.id} onClose={() => setRemoving(null)} onDone={() => { setRemoving(null); refresh(); toast(`Contrato ${removing.number} excluído`); }} />
+      )}
     </>
   );
 }
 
-export function ContractModal({ id, onClose }: { id: string; onClose: () => void }) {
+export function ContractModal({ id, onClose, onEdit, onDeleted }: { id: string; onClose: () => void; onEdit?: () => void; onDeleted?: () => void }) {
+  const { can } = useAuth();
+  const [removing, setRemoving] = useState(false);
   const toast = useToast();
   const qc = useQueryClient();
   const [selfie, setSelfie] = useState<string | null>(null);
@@ -105,8 +130,10 @@ export function ContractModal({ id, onClose }: { id: string; onClose: () => void
         <>
           <Button icon="copy" onClick={() => copyText(c.text, toast, 'Texto copiado')}>Copiar texto</Button>
           <Button icon="download" onClick={() => download(`/api/contracts/${id}/pdf`, `contrato-${c.number}.pdf`).catch(() => toast('Erro ao gerar o PDF', true))}>Baixar PDF</Button>
+          {onDeleted && can('MANAGER') && c.status !== 'SIGNED' && <Button variant="danger" onClick={() => setRemoving(true)}>Excluir</Button>}
           {c.status === 'PENDING' && (
             <>
+              {onEdit && <Button icon="edit" onClick={onEdit}>Editar texto</Button>}
               <Button variant="danger" onClick={() => setConfirm(true)}>Cancelar contrato</Button>
               <Button variant="primary" icon="qr" loading={newLink.isPending} onClick={() => newLink.mutate()}>Gerar novo link</Button>
             </>
@@ -150,6 +177,7 @@ export function ContractModal({ id, onClose }: { id: string; onClose: () => void
           </div>
         </div>
       )}
+      {removing && c && <DeleteContract id={id} number={c.number} status={c.status} onClose={() => setRemoving(false)} onDone={() => { setRemoving(false); refresh(); toast(`Contrato ${c.number} excluído`); onDeleted?.(); }} />}
       {confirm && c && (
         <Confirm
           danger
@@ -158,6 +186,83 @@ export function ContractModal({ id, onClose }: { id: string; onClose: () => void
           onClose={() => setConfirm(false)}
           onConfirm={async () => { await api(`/api/contracts/${id}/cancel`, { body: {} }); toast('Contrato cancelado'); refresh(); }}
         />
+      )}
+    </Modal>
+  );
+}
+
+/** Exclusão: contrato aguardando ou cancelado (some junto com a compra em andamento). Assinado nunca. */
+function DeleteContract({ id, number, status, onClose, onDone }: { id: string; number: string; status: string; onClose: () => void; onDone: () => void }) {
+  const toast = useToast();
+  return (
+    <Confirm
+      danger
+      title="Excluir contrato"
+      confirmLabel="Excluir de vez"
+      message={`Excluir o contrato ${number}${status === 'PENDING' ? ' e a compra que ele formalizaria? O link de assinatura deixa de funcionar' : ' cancelado e a compra ligada a ele'}. Não dá para desfazer; fica só o registro na auditoria.`}
+      onClose={onClose}
+      onConfirm={async () => {
+        try {
+          await api(`/api/contracts/${id}`, { method: 'DELETE' });
+          onDone();
+        } catch (e) {
+          toast(e instanceof ApiError ? e.message : 'Não foi possível excluir', true);
+          onClose();
+        }
+      }}
+    />
+  );
+}
+
+/** Edição do texto (só antes da assinatura). Salvar troca o link: o vendedor precisa ver o texto novo. */
+function EditContract({ id, onClose }: { id: string; onClose: () => void }) {
+  const toast = useToast();
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ['contract', id], queryFn: () => api<ContractDetail>(`/api/contracts/${id}`) });
+  const [text, setText] = useState<string | null>(null);
+  const [link, setLink] = useState<string | null>(null);
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  const c = q.data;
+  const value = text ?? c?.text ?? '';
+  const save = async () => {
+    setBusy(true);
+    setErr('');
+    try {
+      const r = await api<{ signUrl: string }>(`/api/contracts/${id}/text`, { method: 'PUT', body: { text: value } });
+      setLink(r.signUrl);
+      // O texto em cache é o antigo: quem abrir o contrato depois precisa ver o novo.
+      void qc.invalidateQueries({ queryKey: ['contract', id] });
+      toast('Contrato salvo. Envie o novo link ao vendedor.');
+    } catch (e) {
+      setErr(e instanceof ApiError ? (e.code === 'VALIDATION' ? 'O texto precisa ter pelo menos 50 caracteres.' : e.message) : 'Não foi possível salvar.');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal
+      wide
+      title={c ? `Editar contrato ${c.number}` : 'Editar contrato'}
+      onClose={onClose}
+      footer={link ? <Button variant="primary" onClick={onClose}>Concluir</Button> : <><Button onClick={onClose}>Cancelar</Button><Button variant="primary" icon="check" loading={busy} disabled={!c || c.status !== 'PENDING' || value.trim() === c.text.trim()} onClick={save}>Salvar e gerar novo link</Button></>}
+    >
+      {!c ? <Spinner /> : c.status !== 'PENDING' ? (
+        <Alert tone="warn" icon="alert" title={c.status === 'SIGNED' ? 'Contrato assinado não pode ser editado' : 'Contrato cancelado não pode ser editado'}>{c.status === 'SIGNED' ? 'O texto assinado é a prova da compra.' : 'Gere uma nova compra se precisar.'}</Alert>
+      ) : link ? (
+        <div className="qrbox">
+          <Alert tone="ok" icon="check" title="Texto salvo">O link anterior deixou de funcionar. Envie este ao vendedor para ele assinar o texto novo.</Alert>
+          <QRCodeSVG value={link} size={220} marginSize={2} />
+          <div className="linkbox mono">{link}</div>
+          <Button size="sm" icon="copy" onClick={() => copyText(link, toast, 'Link copiado')}>Copiar link</Button>
+        </div>
+      ) : (
+        <>
+          <Alert tone="warn" icon="alert" title="Ao salvar, o link de assinatura muda">O link enviado antes deixa de funcionar, para o vendedor nunca assinar um texto diferente do que leu.</Alert>
+          <TextArea rows={22} value={value} maxLength={30000} onChange={(e) => setText(e.target.value)} aria-label="Texto do contrato" spellCheck />
+          <p className="hint">{c.purchase.seller.name} · {c.purchase.model} · {brl(c.purchase.price)}. A edição vale só para este contrato.</p>
+          {err && <Alert tone="bad" icon="alert" title={err} />}
+        </>
       )}
     </Modal>
   );

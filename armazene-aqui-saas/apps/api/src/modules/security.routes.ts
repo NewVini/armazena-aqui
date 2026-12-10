@@ -23,7 +23,7 @@ const TENANT_TABLES = ['branding', 'tenant_counters', 'users', 'sellers', 'price
 const GROUPS = {
   auth: ['auth.login', 'auth.login_failed', 'auth.account_locked', 'auth.refresh_reuse_detected', 'auth.password_changed', 'auth.mfa_failed', 'auth.mfa_enabled', 'auth.mfa_disabled', 'auth.mfa_reset', 'auth.mfa_recovery_used', 'auth.mfa_recovery_regenerated', 'auth.password_reset_requested', 'auth.password_reset'],
   defense: ['security.ip_auto_blocked', 'security.ip_blocked', 'security.ip_unblocked', 'security.sessions_revoked', 'security.signup_bot_blocked', 'security.config_changed', 'security.config_confirmed'],
-  data: ['seller.pii_viewed', 'seller.document_viewed', 'contract.selfie_viewed', 'contract.pdf_downloaded', 'purchase.exported'],
+  data: ['contract.deleted', 'contract.edited', 'seller.pii_viewed', 'seller.document_viewed', 'contract.selfie_viewed', 'contract.pdf_downloaded', 'purchase.exported'],
   risk: ['contract.face_rejected', 'imei.blocked_detected'],
   admin: ['user.created', 'user.updated', 'tenant.created', 'tenant.updated', 'tenant.signup', 'platform.site_updated'],
 } as const;
